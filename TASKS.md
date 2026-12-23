@@ -1,0 +1,434 @@
+# Ontology graph editor: first version tasks
+
+Source of truth: `simple-ontology-specification.md` (called SPEC.md below). Numbers in brackets such as (AC 4) are the spec's acceptance criteria 1 to 12.
+
+Build order follows the spec's "Model first" rule. Tasks 1 to 6 build the model (data, file checks, edit rules, undo), with automated tests that run in Node and need no browser. Tasks 7 onwards build the page on top of the model. Every task leaves the tool working: the page opens without errors and all earlier checks still pass.
+
+**Library approval:** Task 8 is the first task that needs Cytoscape.js, cytoscape-dagre and cytoscape-fcose in `lib/`. Downloading them needs the user's approval, so ask before Task 8 starts. Task 7 and the tasks before it need no libraries. Decision D7 below may add a fourth library, needed from Task 18.
+
+**Manual checks:** AC 9 (every browser), AC 10 (static host) and AC 11 (speed on a typical laptop) cannot be fully automated. Task 23 covers AC 11, and Task 24 covers AC 9 and AC 10. A person must run each one by hand and record the result.
+
+Key for each task:
+- **UX design:** Yes means the user sees the change, so the UX designer should plan it first.
+- **Very small:** Yes means the architect can be skipped.
+
+---
+
+## Task 1: Folder skeleton, example file and round trip of a valid file
+
+Status: In progress
+
+- **User can:** open `index.html` and get a blank page with no errors. The page cannot do anything yet. Developers can run the model tests in Node.
+- **Spec:** Technical design (file list; "Model first"; "No outside requests"); Data model and file format (field table, example JSON); Opening and saving files (last bullet: UTF-8, two-space indentation, order kept).
+- **Checks:**
+  - The files `index.html`, `style.css`, `model.js`, `app.js` and `animals.json` exist. `animals.json` matches the spec's example.
+  - A Node test loads `animals.json` into the model and writes it back. The output is byte-for-byte identical to the input (model half of AC 2).
+  - Node and connection order are kept on output.
+  - The model code runs in Node with no browser objects present.
+  - Opening `index.html` makes no network requests and logs no console errors.
+- **UX design:** No. **Very small:** No. The architect should decide how `app.js` can be loaded both by the page and by Node tests.
+
+## Task 2: File checks that refuse a file
+
+Status: Not started
+
+- **User can:** nothing new in the page yet. The model refuses bad files with clear messages.
+- **Spec:** Data model and file format (field table rules); "Checks when a file opens", row 1.
+- **Checks:** Node tests cover each of these cases.
+  - Invalid JSON is refused with a message that says what is wrong and where (model half of AC 8).
+  - These are each refused, and the message names the node and the field: a missing `nodes` list; a missing or wrongly typed `name`, `description`, `connections`, `connections[].to`; a `connections[].label` that is present but not text.
+  - A blank name is refused.
+  - Duplicate names are refused, including names that differ only in case or surrounding spaces, such as "Dog" and " dog " (model side of AC 6).
+  - After any refusal, the model already loaded is unchanged (AC 8).
+- **UX design:** No. **Very small:** No.
+
+## Task 3: File checks that open a file with warnings
+
+Status: Not started
+
+- **User can:** nothing new in the page yet. The model opens imperfect files and reports what it found.
+- **Spec:** "Checks when a file opens", rows 2, 3 and 4; Connection rules (exact repeats; loops allowed).
+- **Checks:** Node tests cover each of these cases.
+  - Each connection to a missing node is listed, giving its source, target and label. While any are listed, the model reports that saving is blocked (model half of AC 7).
+  - An exact repeat (same source, target and label) is reduced to one copy, and the repeat is reported.
+  - Unknown fields at any level are named in a warning, and they are absent from the saved output (model half of AC 3).
+  - A self-loop such as Person "knows" Person opens with no warning.
+  - Two connections between the same nodes with different labels are both kept.
+- **UX design:** No. **Very small:** No.
+
+## Task 4: Model edit rules for nodes
+
+Status: Not started
+
+- **User can:** nothing new in the page yet.
+- **Spec:** Editing table rows "Add a node", "Rename a node", "Edit a description", "Delete a node"; paragraph after the table ("An invalid name ... changes nothing"); Opening and saving files (new items go last).
+- **Checks:** Node tests cover each of these cases.
+  - Adding a node with a valid name puts it last.
+  - Adding "dog" when "Dog" exists is refused with a clear message, and the model is unchanged (AC 6, model half).
+  - Blank names are refused.
+  - Renaming Animal to Creature updates the connections from Dog and Person (AC 4, without undo).
+  - Editing a description keeps line breaks.
+  - Deleting Animal removes the node and its three connections, and reports the number 3 (AC 5, without undo).
+  - Incoming connections are worked out, not stored.
+- **UX design:** No. **Very small:** No.
+
+## Task 5: Model edit rules for connections
+
+Status: Not started
+
+- **User can:** nothing new in the page yet.
+- **Spec:** Connection rules; Editing table rows "Add a connection", "Create while connecting", "Edit a connection", "Delete a connection"; "Checks when a file opens", row 2 ("Create node" or "Remove connection").
+- **Checks:** Node tests cover each of these cases.
+  - Adding a connection with or without a label puts it last in the source's list.
+  - An exact repeat is refused.
+  - A self-loop is allowed.
+  - The model returns the labels already used in the file, for suggestions.
+  - Creating a new target while connecting adds both the node and the connection as one step.
+  - A connection's label can be added, changed and cleared, and its target and direction can be changed. All of these respect the repeat rule.
+  - Deleting a connection removes only that connection.
+  - Settling a missing target works both ways: "Create node" adds a node with that name, and "Remove connection" deletes the connection. Once every problem is settled, saving is unblocked (model half of AC 7).
+- **UX design:** No. **Very small:** No.
+
+## Task 6: Undo, redo and the unsaved flag in the model
+
+Status: Not started
+
+- **User can:** nothing new in the page yet.
+- **Spec:** Editing intro ("every edit can be undone") and row "Undo and redo"; Opening and saving files, third bullet (edits since the last upload or download).
+- **Checks:** Node tests cover each of these cases.
+  - Rename Animal to Creature, then undo once: the name and both incoming connections are restored (AC 4).
+  - Delete Animal, then undo once: the node, its three connections and the original order are restored (AC 5).
+  - Redo reapplies each change.
+  - Every edit from Tasks 4 and 5 can be undone, including "Create while connecting" as one step and the settling of missing targets.
+  - Undo history starts empty whenever a file is opened or created.
+  - The model reports whether there are edits since the last open or save (see decision D5).
+  - A refused edit adds nothing to the undo history.
+- **UX design:** No. **Very small:** No.
+
+## Task 7: Page shell with New
+
+Status: Not started
+
+- **User can:** open the page and see the main screen: the toolbar, the file name, an empty graph area, the side-panel area and the status line "0 nodes, 0 connections". Pressing New starts an empty ontology called `ontology.json`.
+- **Spec:** Display and layout (main-screen sketch); Opening and saving files, row "New".
+- **Checks:**
+  - The layout matches the sketch's areas.
+  - The toolbar shows only controls that work, so it shows only New at this stage.
+  - The file name is shown as `ontology.json`.
+  - The status line shows the correct counts.
+  - No network requests are made and no console errors appear.
+  - The starting state follows decision D1.
+- **UX design:** Yes. **Very small:** No. The architect sets the page structure that later tasks build on.
+
+## Task 8: Upload a file and see it as a hierarchy
+
+Status: Not started. **The user must approve downloading the libraries into `lib/` before this task starts.**
+
+- **User can:** upload a `.json` file, using the Upload button or by dragging the file onto the page, and see it drawn as a hierarchy. If the file is refused, the user sees why and keeps the current graph. Any warnings about repeats or unknown fields are shown.
+- **Spec:** Opening and saving files, row "Upload", and the sentence "An uploaded file is read inside the page"; "Checks when a file opens", rows 1, 3 and 4 shown to the user; Arranging the graph, items 1 (Hierarchy only), 2 (default label "is a") and 6; Reading the graph, item 1; Technical design ("No outside requests", "Safe text", "Repeatable layout", Hierarchy part).
+- **Checks:**
+  - Opening `animals.json` shows four nodes and four labelled connections, with arrows. Living thing is at the top and nothing overlaps (AC 1).
+  - Long names wrap.
+  - Uploading invalid JSON shows an error, and the graph already open stays unchanged (AC 8).
+  - Opening the same file twice gives the same arrangement (layout item 6).
+  - A node named `<script>alert(1)</script>` shows those characters and runs nothing (AC 12, graph part).
+  - The libraries load from `lib/` and the page makes no network requests.
+  - The status line counts are correct, and the file name shown is the uploaded file's name.
+- **UX design:** Yes. **Very small:** No.
+
+## Task 9: Download
+
+Status: Not started
+
+- **User can:** save the ontology by pressing Download or Ctrl/Cmd+S, and rename the file in the toolbar before saving.
+- **Spec:** Opening and saving files, row "Download", and bullets 1, 2 and 4.
+- **Checks:**
+  - Upload `animals.json`, then download it with no edits: the downloaded file is identical to the original (AC 2).
+  - A file opened with unknown fields downloads without those fields (AC 3, first half).
+  - Renaming the file in the toolbar changes the downloaded file's name.
+  - Ctrl/Cmd+S downloads the file and does not open the browser's own save dialog.
+  - The output is UTF-8 with two-space indentation.
+  - Start of AC 9: a downloaded file uploads again in Chrome and shows the same content. All other browsers are checked in Task 24.
+- **UX design:** Yes. **Very small:** No.
+
+## Task 10: Settle connections to missing nodes
+
+Status: Not started
+
+- **User can:** open a file that has connections to missing nodes, see each problem listed, and settle each one with "Create node" or "Remove connection". Download is refused, with a reason, until every problem is settled.
+- **Spec:** "Checks when a file opens", row 2.
+- **Checks:**
+  - A file with a missing target opens and lists the problem (AC 7).
+  - While a problem is listed, both Download and Ctrl/Cmd+S are refused with a message (AC 7).
+  - After every problem is settled, Download works (AC 7).
+  - Settling a problem can be undone, which blocks saving again (see decision D6).
+- **UX design:** Yes. **Very small:** No.
+
+## Task 11: Zoom, pan and Fit to screen
+
+Status: Not started
+
+- **User can:** zoom and pan the graph, press "Fit to screen" to see the whole graph, and find that labels hide when zoomed out too far to read.
+- **Spec:** Reading the graph, item 5.
+- **Checks:**
+  - Zooming and panning work with the mouse and the trackpad.
+  - Fit to screen shows every node.
+  - Labels hide below a readable zoom level and come back when zoomed in.
+- **UX design:** Yes. **Very small:** Yes.
+
+## Task 12: Network layout and layout switching
+
+Status: Not started
+
+- **User can:** switch between Hierarchy and Network, and choose which label Hierarchy ranks by. Files open in the right layout automatically.
+- **Spec:** Arranging the graph, items 1, 2, 3 and 6; Technical design ("Repeatable layout": Network starts from Hierarchy positions).
+- **Checks:**
+  - `animals.json` opens in Hierarchy. A file with no "is a" connections opens in Network.
+  - Switching the layout rearranges the graph.
+  - Choosing another ranking label changes the ranks, and connections with other labels are still drawn.
+  - Network gives the same arrangement every time for the same file (layout item 6).
+  - Nodes do not overlap in either layout.
+- **UX design:** Yes. **Very small:** No.
+
+## Task 13: Select a node, read its description and view it in the panel
+
+Status: Not started
+
+- **User can:** hover over a node, or move keyboard focus to it, to read its description. Selecting a node highlights it and its direct neighbours, dims the rest, and shows the node's name, description, outgoing connections and incoming connections in the side panel. Editing is not possible yet.
+- **Spec:** Reading the graph, items 2 and 3; main-screen sketch (panel sections "Connections from" and "Connections to"); Quality targets, Accessibility (colour alone never carries meaning).
+- **Checks:**
+  - Hovering or focusing a node shows its description.
+  - Selecting Dog shows "is a -> Animal" under "Connections from Dog" and "Person owns" under "Connections to Dog".
+  - The highlight is shown by more than colour alone.
+  - A description containing HTML shows as plain text (AC 12, panel part).
+- **UX design:** Yes. **Very small:** No.
+
+## Task 14: Add and edit nodes, with undo and redo
+
+Status: Not started
+
+- **User can:** add a node with "+ Node" or by double-clicking empty space, rename a node, and edit a description. Ctrl/Cmd+Z undoes a change and Ctrl/Cmd+Shift+Z redoes it. After each edit the graph adjusts smoothly from its current positions.
+- **Spec:** Editing table rows "Add a node", "Rename a node", "Edit a description", "Undo and redo"; paragraph after the table (errors shown beside the field); Arranging the graph, item 4.
+- **Checks:**
+  - Renaming Animal to Creature in the panel updates both connections. One Ctrl/Cmd+Z reverses all of it (AC 4).
+  - Adding "dog" is refused with a clear message beside the field, and nothing changes (AC 6).
+  - A new node is created only once its name is valid.
+  - A description change applies when the field loses focus.
+  - The graph animates from its current positions after an edit instead of jumping.
+  - The status line counts update.
+- **UX design:** Yes. **Very small:** No.
+
+## Task 15: Delete a node
+
+Status: Not started
+
+- **User can:** select a node and press Delete, or use "Delete node" in the panel. The node and all its connections go, the tool says how many connections went, and undo brings everything back.
+- **Spec:** Editing table row "Delete a node"; paragraph after the table (no confirmation box).
+- **Checks:**
+  - Deleting Animal removes the node and three connections and says so. One undo restores all of it (AC 5).
+  - No confirmation box appears.
+  - Pressing Delete while typing in a panel field deletes text, not the node.
+- **UX design:** Yes. **Very small:** Yes.
+
+## Task 16: Unsaved indicator and warning before losing edits
+
+Status: Not started
+
+- **User can:** see in the toolbar whether there are edits since the last upload or download. The tool asks before Upload, New or closing the page would throw those edits away.
+- **Spec:** Opening and saving files, bullet 3; main-screen sketch ("animals.json (unsaved)").
+- **Checks:**
+  - After an edit, "(unsaved)" appears. After a download it goes away.
+  - With unsaved edits, Upload, New and closing the tab each ask first. Cancelling keeps the current graph.
+  - With no unsaved edits, none of these ask.
+  - The behaviour follows decision D5.
+- **UX design:** Yes. **Very small:** Yes.
+
+## Task 17: Add, edit and delete connections in the panel
+
+Status: Not started
+
+- **User can:** use "+ Add connection" to add a connection with an optional label, picking from labels already used in the file. The user can type a new target name to create the node and the connection in one step. Selecting a connection allows its label, direction or target to be changed. Pressing Delete removes it.
+- **Spec:** Editing table rows "Add a connection" (panel route), "Create while connecting", "Edit a connection", "Delete a connection"; Connection rules.
+- **Checks:**
+  - A connection can be added with or without a label.
+  - Label suggestions list the labels already in the file.
+  - An exact repeat is refused with a message.
+  - A self-loop can be added and is drawn.
+  - Typing a new target name creates the node and the connection, and one undo removes both.
+  - Changing a label, reversing direction and changing the target all work, and each can be undone.
+  - Deleting a connection removes only that connection.
+  - A label containing `<script>` shows as text (AC 12, label part).
+- **UX design:** Yes. **Very small:** No.
+
+## Task 18: Draw a connection by dragging from an edge handle
+
+Status: Not started. This task may need an extra library; see decision D7.
+
+- **User can:** drag from a node's edge handle to another node to create a connection, then give it an optional label as in Task 17.
+- **Spec:** Editing table row "Add a connection" (drag route).
+- **Checks:**
+  - Dragging from Dog to Living thing creates a connection and offers a label with suggestions.
+  - Leaving the label blank creates the connection without a label.
+  - Dragging onto the same node creates a self-loop.
+  - Undo removes the connection.
+- **UX design:** Yes. **Very small:** No.
+
+## Task 19: Drag to pin nodes, and Rearrange
+
+Status: Not started
+
+- **User can:** drag a node to a new place, where it stays pinned through later edits. Pressing Rearrange releases every pinned node and arranges the graph again.
+- **Spec:** Arranging the graph, item 5.
+- **Checks:**
+  - A dragged node keeps its place after another edit.
+  - Rearrange releases pinned nodes.
+  - Opening another file or pressing New clears all pins.
+  - After nodes have been dragged, the downloaded file contains only the fields in the data model (AC 3, second half).
+- **UX design:** Yes. **Very small:** Yes.
+
+## Task 20: Search
+
+Status: Not started
+
+- **User can:** search names and descriptions, choose a result, and have that node selected and centred.
+- **Spec:** Reading the graph, item 4; Quality targets, Accessibility (search is the keyboard route to editing).
+- **Checks:**
+  - Searching "domesticated" finds Dog.
+  - Choosing a result selects the node and centres it.
+  - The results list can be used with the keyboard alone.
+  - Results show names as text (AC 12, search part).
+- **UX design:** Yes. **Very small:** No.
+
+## Task 21: Neighbours only
+
+Status: Not started
+
+- **User can:** turn on "Neighbours only" to limit the view to the selected node and the nodes within one, two or three connections of it.
+- **Spec:** Reading the graph, item 6.
+- **Checks:**
+  - With Dog selected at depth 1, the view shows Dog, Animal and Person.
+  - Depths 2 and 3 widen the view correctly (see decision D10 on direction).
+  - Turning the switch off shows everything again.
+- **UX design:** Yes. **Very small:** Yes.
+
+## Task 22: Keyboard and accessibility pass
+
+Status: Not started
+
+- **User can:** do every edit by keyboard alone, through search and the panel. Nothing relies on colour alone to carry meaning. Phones can view files.
+- **Spec:** Quality targets, rows Accessibility and Browsers (phone viewing); Reading the graph, item 2 (keyboard focus).
+- **Checks:**
+  - Using only the keyboard, a tester can add, rename, describe, connect, relabel, delete, undo and download.
+  - Selection, dimming, errors and unsaved state are each shown by more than colour.
+  - The page opens and displays `animals.json` on a phone-sized screen (see decision D9).
+- **UX design:** Yes. **Very small:** No.
+
+## Task 23: Performance at 500 nodes and 1,000 connections
+
+Status: Not started
+
+- **User can:** work smoothly with a large ontology.
+- **Spec:** Quality targets, rows Size and Speed.
+- **Checks:**
+  - A test file with 500 nodes and 1,000 connections opens with no errors (see decision D8 on where it is stored).
+  - **Manual check:** first arrangement within 2 seconds, and smooth panning and zooming, on a typical laptop in each layout. Record the machine and the timings (AC 11).
+- **UX design:** No. **Very small:** No.
+
+## Task 24: Release checks across browsers and on a static host
+
+Status: Not started
+
+- **User can:** rely on the tool in every supported browser, from any static host.
+- **Spec:** Purpose and scope (static host); Opening and saving files (same in every browser); Quality targets, row Browsers; Technical design ("No outside requests", "Safe text").
+- **Checks:**
+  - **Manual check (AC 9):** in current Chrome, Edge, Firefox and Safari on desktop, download a file, upload it again, and confirm the nodes, descriptions, connections and labels are the same.
+  - **Manual check (AC 10):** copy the folder unchanged to a static host and confirm the tool runs. Confirm in the network panel that no outside requests are made.
+  - Rerun the AC 12 check in every place where text appears: graph, panel, search, messages and suggestions.
+  - All automated model tests pass. AC 1 to 8 are rerun once in the page.
+- **UX design:** No. **Very small:** No.
+
+---
+
+## Acceptance criteria coverage
+
+| AC | Covered by |
+| --- | --- |
+| 1 | Task 8, rechecked in Task 12 |
+| 2 | Task 1 (model), Task 9 (page) |
+| 3 | Task 3 (model), Task 9 (unknown fields), Task 19 (after dragging) |
+| 4 | Task 4, Task 6 (model), Task 14 (page) |
+| 5 | Task 4, Task 6 (model), Task 15 (page) |
+| 6 | Task 2, Task 4 (model), Task 14 (page) |
+| 7 | Task 3, Task 5 (model), Task 10 (page) |
+| 8 | Task 2 (model), Task 8 (page) |
+| 9 | Task 9 (Chrome), Task 24 (all browsers; manual) |
+| 10 | Task 24 (manual) |
+| 11 | Task 23 (manual) |
+| 12 | Tasks 8, 13, 17 and 20, with a full sweep in Task 24 |
+
+**Acceptance criteria not covered by any task:** none.
+
+**Spec items with no acceptance criterion.** Tasks cover these, but nothing in the spec's acceptance list tests them, so their checks above are the only proof:
+- Network layout
+- Hover descriptions
+- Neighbours only
+- Search
+- Fit to screen
+- Hiding labels when zoomed out
+- Pinning and Rearrange
+- Edge-handle drag
+- Unsaved warnings
+- Keyboard-only editing
+- Phone viewing
+
+The user may want to add criteria for some of these. That is the user's decision.
+
+---
+
+## Decisions (accepted)
+
+The user accepted all 13 proposals on 23 December 2026, and their wording has been added to SPEC.md. They are kept here for reference.
+
+**D1. What the page shows when it first opens.** The spec does not say whether the page starts empty or with the example file.
+Proposed addition to "Opening and saving files", after the table: "When the page first opens, it starts an empty ontology called `ontology.json`, as if New had been pressed."
+
+**D2. Blank labels and surrounding spaces in names.** It is unclear whether a cleared label is saved as `"label": ""` or left out, and whether `""` counts as a different label from no label when checking repeats. It is also unclear whether names are trimmed when entered, and whether `to` must match case exactly given that uniqueness ignores case.
+Proposed addition to "Connection rules": "A blank label is saved by leaving out `label`; a file with `"label": ""` is read as having no label. `to` must match a node's name exactly, including case and spaces." Proposed addition to the `name` rule: "Spaces at the start and end are removed when a name is entered in the panel."
+
+**D3. Renaming a node to a different case of its own name.** Renaming "Dog" to "dog" could be refused as a duplicate of itself.
+Proposed addition to the "Rename a node" row: "A node may be renamed to a different case or spacing of its own name."
+
+**D4. What "follows the saved formatting" means for AC 2.** The spec does not fix key order, line endings or a final newline, and AC 2 depends on all three.
+Proposed addition to the formatting bullet in "Opening and saving files": "Keys are written in the order `name`, `description`, `connections`, and `to`, `label`; lines end with LF; the file ends with one newline."
+
+**D5. When the toolbar shows "unsaved".** The spec does not say what happens when undo returns to the last saved state, or whether fixes made when a file opens count as edits. Those fixes are removing repeats and dropping unknown fields.
+Proposed addition to bullet 3: "A file opens as unsaved if the open-time checks changed it (repeats removed or unknown fields dropped). Undoing back to the last uploaded or downloaded state clears the unsaved mark."
+
+**D6. Undoing the settlement of a missing node.** The spec says every edit can be undone, but it does not say that settling is an edit, or what happens to the save block when a settlement is undone.
+Proposed addition to row 2 of "Checks when a file opens": "Settling a problem is an edit and can be undone; undoing it lists the problem again and blocks saving."
+
+**D7. Library for dragging connections from an edge handle.** The spec names only three libraries. Dragging from an edge handle usually needs the cytoscape-edgehandles extension or code written for the purpose.
+Proposed change to "Technical design", first paragraph, adding a sentence: "Its edgehandles extension is suggested for drawing connections by dragging." Otherwise, change the "Add a connection" row to read: "'+ Add connection' in the panel, or drag from a node to another node."
+
+**D8. Where tests and the large test file live.** The file list has no place for the Node tests or the 500-node test file.
+Proposed addition to the file list:
+```text
+tests/              model tests run in Node, and the 500-node test file; not needed to run the tool
+```
+
+**D9. What "viewing only on phones" means.** It is unclear whether editing must be blocked on phones or is simply not supported or tested, and whether upload is expected to work there.
+Proposed rewording of the Browsers target: "Current Chrome, Edge, Firefox and Safari on desktop. On phones, files can be uploaded and viewed; editing is not supported or tested."
+
+**D10. How Neighbours only counts distance.** The spec does not say whether distance follows connection direction.
+Proposed addition to Reading the graph, item 6: "Distance counts connections in either direction."
+
+**D11. Ranking label and layout choice when a file opens.** It is unclear whether the label chosen for Hierarchy ranking is kept between files, and whether matching "is a" ignores case. Nothing can be saved, because files hold no settings.
+Proposed addition to Arranging the graph, item 2: "The ranking label resets to 'is a' whenever a file opens, and labels are compared exactly, including case."
+
+**D12. Order after reversing a connection.** Reversing a connection moves it into another node's stored list, and the spec does not say where it goes.
+Proposed addition to the "Edit a connection" row: "Reversing or retargeting a connection to a new source places it last in that node's connections."
+
+**D13. Where an error is located.** Browsers report JSON errors differently, so "says ... where" may not be possible in the same way everywhere.
+Proposed rewording of row 1 of "Checks when a file opens": "Refuses to open the file and says what is wrong; for invalid JSON it gives the line where possible, and for other problems the node's position and name; the current graph stays open."
+
+All three protected decisions are unchanged by this plan: a node stores only its name, description and connections; the name identifies the node and positions are never saved; and files are opened by upload and saved by download, with no server.
