@@ -14,6 +14,7 @@ const vm = require('node:vm');
 const ROOT = path.join(__dirname, '..');
 const MODEL_PATH = path.join(ROOT, 'model.js');
 const { parseOntology, serializeOntology } = require(MODEL_PATH);
+const { CONTEXT, CONTEXT_LINES, asFile, ctxText, randomDocs } = require('./helpers.js');
 
 function load(text) {
   const r = parseOntology(text);
@@ -41,28 +42,42 @@ test('T1: animals.json equals the spec example byte for byte (independent check)
   // in the other test cannot hide a difference.
   const expected =
     '{\n' +
+    '  "@context": {\n' +
+    '    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",\n' +
+    '    "so": "https://m1ckr1sk.github.io/simple-ontology/vocab#",\n' +
+    '    "nodes": "@graph",\n' +
+    '    "name": "rdfs:label",\n' +
+    '    "description": "rdfs:comment",\n' +
+    '    "connections": "so:connection",\n' +
+    '    "to": { "@id": "so:to", "@type": "@id" },\n' +
+    '    "label": "so:label"\n' +
+    '  },\n' +
     '  "nodes": [\n' +
     '    {\n' +
+    '      "@id": "#Living%20thing",\n' +
     '      "name": "Living thing",\n' +
     '      "description": "Anything that is or was alive.",\n' +
     '      "connections": []\n' +
     '    },\n' +
     '    {\n' +
+    '      "@id": "#Animal",\n' +
     '      "name": "Animal",\n' +
     '      "description": "A living thing that eats and moves.",\n' +
-    '      "connections": [{ "to": "Living thing", "label": "is a" }]\n' +
+    '      "connections": [{ "to": "#Living%20thing", "label": "is a" }]\n' +
     '    },\n' +
     '    {\n' +
+    '      "@id": "#Dog",\n' +
     '      "name": "Dog",\n' +
     '      "description": "A domesticated animal.",\n' +
-    '      "connections": [{ "to": "Animal", "label": "is a" }]\n' +
+    '      "connections": [{ "to": "#Animal", "label": "is a" }]\n' +
     '    },\n' +
     '    {\n' +
+    '      "@id": "#Person",\n' +
     '      "name": "Person",\n' +
     '      "description": "A human being.",\n' +
     '      "connections": [\n' +
-    '        { "to": "Animal", "label": "is a" },\n' +
-    '        { "to": "Dog", "label": "owns" }\n' +
+    '        { "to": "#Animal", "label": "is a" },\n' +
+    '        { "to": "#Dog", "label": "owns" }\n' +
     '      ]\n' +
     '    }\n' +
     '  ]\n' +
@@ -105,26 +120,29 @@ test('T1: model.js runs in a bare VM context with no browser or Node globals', (
 
 test('AC2: saved-format file with 0, 1 and many connections round-trips byte for byte', () => {
   const text =
-    '{\n' +
+    '{\n' + CONTEXT_LINES +
     '  "nodes": [\n' +
     '    {\n' +
+    '      "@id": "#None",\n' +
     '      "name": "None",\n' +
     '      "description": "",\n' +
     '      "connections": []\n' +
     '    },\n' +
     '    {\n' +
+    '      "@id": "#One",\n' +
     '      "name": "One",\n' +
     '      "description": "x",\n' +
-    '      "connections": [{ "to": "None" }]\n' +
+    '      "connections": [{ "to": "#None" }]\n' +
     '    },\n' +
     '    {\n' +
+    '      "@id": "#Many",\n' +
     '      "name": "Many",\n' +
     '      "description": "y",\n' +
     '      "connections": [\n' +
-    '        { "to": "None", "label": "a" },\n' +
-    '        { "to": "One" },\n' +
-    '        { "to": "Many", "label": "self" },\n' +
-    '        { "to": "None", "label": "b" }\n' +
+    '        { "to": "#None", "label": "a" },\n' +
+    '        { "to": "#One" },\n' +
+    '        { "to": "#Many", "label": "self" },\n' +
+    '        { "to": "#None", "label": "b" }\n' +
     '      ]\n' +
     '    }\n' +
     '  ]\n' +
@@ -134,8 +152,8 @@ test('AC2: saved-format file with 0, 1 and many connections round-trips byte for
 
 test('AC2: single unlabelled connection and single labelled self-loop', () => {
   const text =
-    '{\n  "nodes": [\n    {\n      "name": "Person",\n      "description": "A human being.",\n' +
-    '      "connections": [{ "to": "Person", "label": "knows" }]\n    }\n  ]\n}\n';
+    '{\n' + CONTEXT_LINES + '  "nodes": [\n    {\n      "@id": "#Person",\n      "name": "Person",\n      "description": "A human being.",\n' +
+    '      "connections": [{ "to": "#Person", "label": "knows" }]\n    }\n  ]\n}\n';
   assertRoundTrip(text);
   const doc = load(text);
   assert.deepStrictEqual(doc.nodes[0].connections, [{ to: 'Person', label: 'knows' }]);
@@ -156,7 +174,7 @@ test('AC2: several connections between the same pair with different labels are a
 });
 
 test('AC2: the empty ontology round-trips byte for byte', () => {
-  assertRoundTrip('{\n  "nodes": []\n}\n');
+  assertRoundTrip('{\n' + CONTEXT_LINES + '  "nodes": []\n}\n');
 });
 
 test('AC2: descriptions with special characters round-trip byte for byte', () => {
@@ -186,7 +204,8 @@ test('AC2: descriptions with special characters round-trip byte for byte', () =>
   // Output is valid JSON with the same strings.
   assert.deepStrictEqual(JSON.parse(text).nodes.map(n => n.description), descriptions);
   // Every value stays on its own line: line breaks are escaped, not raw.
-  assert.strictEqual(text.split('\n').length - 1, 2 + descriptions.length * 5 + 2);
+  // '{', 10 context lines, '"nodes": [', 6 lines per node, ']', '}'.
+  assert.strictEqual(text.split('\n').length - 1, 14 + descriptions.length * 6);
 });
 
 test('AC2 / AC12: a name containing <script> round-trips unchanged', () => {
@@ -236,9 +255,10 @@ test('AC2: surrounding spaces in names and to are written and read exactly as gi
     ]
   };
   assert.deepStrictEqual(JSON.parse(serializeOntology(clashing)), {
+    '@context': CONTEXT,
     nodes: [
-      { name: 'Dog', description: '', connections: [{ to: ' Dog ', label: 'x' }] },
-      { name: ' Dog ', description: '', connections: [{ to: 'Dog' }] }
+      { '@id': '#Dog', name: 'Dog', description: '', connections: [{ to: '#%20Dog%20', label: 'x' }] },
+      { '@id': '#%20Dog%20', name: ' Dog ', description: '', connections: [{ to: '#Dog' }] }
     ]
   });
 });
@@ -262,24 +282,11 @@ test('AC2: a 500-node, 1000-connection file in saved format round-trips byte for
 });
 
 test('AC2: random documents write, read and write to identical text (seeded)', () => {
-  let seed = 12345;
-  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
-  const alphabet = ['a', 'Z', ' ', '"', '\\', '/', '\n', '\t', '\r', '<', '>', '&', 'é', '日', '🐕', '\u2028', '\u0000', '{', '}', ',', ':', '[', ']'];
-  const str = (max) => { let s = ''; const n = Math.floor(rnd() * max); for (let i = 0; i < n; i++) s += alphabet[Math.floor(rnd() * alphabet.length)]; return s; };
-  for (let k = 0; k < 200; k++) {
-    const count = Math.floor(rnd() * 5);
-    const names = [];
-    for (let i = 0; i < count; i++) names.push('n' + i + str(6));
-    const doc = {
-      nodes: names.map(name => ({
-        name,
-        description: str(20),
-        connections: Array.from({ length: Math.floor(rnd() * 4) }, () => ({
-          to: names[Math.floor(rnd() * names.length)],
-          label: rnd() < 0.3 ? '' : str(8).trim() // labels are trimmed on read
-        }))
-      }))
-    };
+  // The generator lives in helpers.js so the JSON-LD test can use the same docs.
+  const docs = randomDocs();
+  assert.strictEqual(docs.length, 200);
+  for (let k = 0; k < docs.length; k++) {
+    const doc = docs[k];
     const text = serializeOntology(doc);
     assert.doesNotThrow(() => JSON.parse(text), 'invalid JSON written for case ' + k);
     assertRoundTrip(text, 'case ' + k);
@@ -300,15 +307,15 @@ test('serializeOntology does not change the doc it is given', () => {
 
 test('T1: node and connection order are kept, including non-alphabetical order', () => {
   const text =
-    '{\n  "nodes": [\n' +
-    '    {\n      "name": "zebra",\n      "description": "",\n      "connections": [\n' +
-    '        { "to": "apple", "label": "z" },\n' +
-    '        { "to": "Mango", "label": "a" },\n' +
-    '        { "to": "zebra" },\n' +
-    '        { "to": "apple", "label": "b" }\n' +
+    '{\n' + CONTEXT_LINES + '  "nodes": [\n' +
+    '    {\n      "@id": "#zebra",\n      "name": "zebra",\n      "description": "",\n      "connections": [\n' +
+    '        { "to": "#apple", "label": "z" },\n' +
+    '        { "to": "#Mango", "label": "a" },\n' +
+    '        { "to": "#zebra" },\n' +
+    '        { "to": "#apple", "label": "b" }\n' +
     '      ]\n    },\n' +
-    '    {\n      "name": "apple",\n      "description": "",\n      "connections": []\n    },\n' +
-    '    {\n      "name": "Mango",\n      "description": "",\n      "connections": []\n    }\n' +
+    '    {\n      "@id": "#apple",\n      "name": "apple",\n      "description": "",\n      "connections": []\n    },\n' +
+    '    {\n      "@id": "#Mango",\n      "name": "Mango",\n      "description": "",\n      "connections": []\n    }\n' +
     '  ]\n}\n';
   const doc = load(text);
   assert.deepStrictEqual(doc.nodes.map(n => n.name), ['zebra', 'apple', 'Mango']);
@@ -321,10 +328,11 @@ test('T1: node and connection order are kept, including non-alphabetical order',
 
 test('AC3: extra fields at every level are absent from the saved output', () => {
   const input = JSON.stringify({
+    '@context': CONTEXT,
     version: 2,
     positions: { Dog: { x: 1, y: 2 } },
     nodes: [
-      { name: 'Dog', description: 'd', connections: [{ to: 'Dog', label: 'k', weight: 3, id: 'e1' }],
+      { name: 'Dog', description: 'd', connections: [{ to: '#Dog', label: 'k', weight: 3, id: 'e1' }],
         x: 10, y: 20, colour: 'red', type: 'class', tags: ['a'] },
       { position: { x: 0, y: 0 }, connections: [], description: '', name: 'Cat', locked: true }
     ],
@@ -338,13 +346,15 @@ test('AC3: extra fields at every level are absent from the saved output', () => 
     for (const c of n.connections) assert.deepStrictEqual(Object.keys(c).sort(), ['label', 'to']);
   }
   const out = serializeOntology(doc);
-  for (const word of ['version', 'positions', 'weight', '"id"', '"x"', '"y"', 'colour', 'type', 'tags', 'position', 'locked', 'edges']) {
+  // '"type"', not 'type': the standard context contains "@type".
+  for (const word of ['version', 'positions', 'weight', '"id"', '"x"', '"y"', 'colour', '"type"', 'tags', 'position', 'locked', 'edges']) {
     assert.ok(!out.includes(word), word + ' found in output:\n' + out);
   }
   assert.deepStrictEqual(JSON.parse(out), {
+    '@context': CONTEXT,
     nodes: [
-      { name: 'Dog', description: 'd', connections: [{ to: 'Dog', label: 'k' }] },
-      { name: 'Cat', description: '', connections: [] }
+      { '@id': '#Dog', name: 'Dog', description: 'd', connections: [{ to: '#Dog', label: 'k' }] },
+      { '@id': '#Cat', name: 'Cat', description: '', connections: [] }
     ]
   });
 });
@@ -356,7 +366,7 @@ test('AC3: a doc with extra in-memory properties (e.g. layout data) still saves 
     layout: 'Hierarchy'
   };
   const out = serializeOntology(doc);
-  assert.deepStrictEqual(JSON.parse(out), { nodes: [{ name: 'A', description: '', connections: [{ to: 'A', label: 'x' }] }] });
+  assert.deepStrictEqual(JSON.parse(out), asFile([{ name: 'A', description: '', connections: [{ to: 'A', label: 'x' }] }]));
 });
 
 test('parse result doc does not share objects with a second parse', () => {
@@ -373,7 +383,7 @@ test('parse result doc does not share objects with a second parse', () => {
 
 test('T1: invalid JSON, wrong top level and missing nodes are refused without throwing', () => {
   const cases = ['', '   ', '\uFEFF', '{"nodes": []} trailing', "{'nodes': []}", '{"nodes": [],}',
-    'true', '[{"nodes": []}]', '{"Nodes": []}', '{"nodes": "[]"}', '{"nodes": 0}'];
+    'true', '[{"nodes": []}]', ctxText('{"Nodes": []}'), ctxText('{"nodes": "[]"}'), ctxText('{"nodes": 0}')];
   for (const text of cases) {
     let r;
     assert.doesNotThrow(() => { r = parseOntology(text); }, JSON.stringify(text));

@@ -7,6 +7,8 @@
  * In-memory doc (treated as an immutable value):
  *   { nodes: [{ name, description, connections: [{ to, label }] }] }
  * `label` is always a string in memory; '' means "no label".
+ * `to` holds the target's name. The file holds references ("#" plus the
+ * URI-encoded name) and a fixed JSON-LD @context; see nameToRef/refToName.
  */
 'use strict';
 
@@ -14,11 +16,75 @@
   var BOM = '\uFEFF';
   var NAME_SHOWN_MAX = 40;
 
+  // The standard @context, exactly as written in every file. This is the only
+  // copy; STANDARD_CONTEXT is parsed from it so the two cannot differ.
+  var CONTEXT_LINES = [
+    '  "@context": {',
+    '    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",',
+    '    "so": "https://m1ckr1sk.github.io/simple-ontology/vocab#",',
+    '    "nodes": "@graph",',
+    '    "name": "rdfs:label",',
+    '    "description": "rdfs:comment",',
+    '    "connections": "so:connection",',
+    '    "to": { "@id": "so:to", "@type": "@id" },',
+    '    "label": "so:label"',
+    '  },'
+  ];
+  var STANDARD_CONTEXT = JSON.parse('{' + CONTEXT_LINES.join('\n').replace(/,$/, '') + '}')['@context'];
+
   /* ---------------------------------------------------------- helpers */
 
-  // Key used to compare names: case and surrounding spaces ignored. '' means blank.
+  // Key used to compare names: case, surrounding spaces and Unicode form
+  // (NFC) ignored. '' means blank.
   function nameKey(name) {
-    return String(name).trim().toLowerCase();
+    return String(name).trim().toLowerCase().normalize('NFC');
+  }
+
+  // True if s is text that encodeURIComponent accepts (no unpaired surrogate).
+  function isEncodableName(s) {
+    if (typeof s !== 'string') return false;
+    try {
+      encodeURIComponent(s);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // A node's reference: "#" plus the URI-encoded name. The name must be encodable.
+  function nameToRef(name) {
+    return '#' + encodeURIComponent(name);
+  }
+
+  // The name in a reference, or null if it is not a reference or cannot be
+  // decoded. "#" gives '' (a missing target, not a refusal).
+  function refToName(ref) {
+    if (typeof ref !== 'string' || ref.charAt(0) !== '#') return null;
+    var name;
+    try {
+      name = decodeURIComponent(ref.slice(1));
+    } catch (e) {
+      return null;
+    }
+    return isEncodableName(name) ? name : null;
+  }
+
+  // Compares two parsed JSON values; object key order does not count.
+  function sameJson(a, b) {
+    if (a === b) return true;
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    if (Array.isArray(a)) {
+      if (a.length !== b.length) return false;
+      for (var i = 0; i < a.length; i++) if (!sameJson(a[i], b[i])) return false;
+      return true;
+    }
+    var ka = Object.keys(a);
+    if (ka.length !== Object.keys(b).length) return false;
+    for (var k = 0; k < ka.length; k++) {
+      if (!has(b, ka[k]) || !sameJson(a[ka[k]], b[ka[k]])) return false;
+    }
+    return true;
   }
 
   // Labels lose spaces at the start and end when read or entered.
@@ -179,7 +245,8 @@
   }
 
   function hasUsableName(node) {
-    return isPlainObject(node) && has(node, 'name') && typeof node.name === 'string' && nameKey(node.name) !== '';
+    return isPlainObject(node) && has(node, 'name') && typeof node.name === 'string' &&
+      isEncodableName(node.name) && nameKey(node.name) !== '';
   }
 
   function nodeLabel(node, i) {
@@ -213,11 +280,21 @@
   function checkStructure(data) {
     if (!isPlainObject(data)) {
       return makeError('not-ontology',
-        'This file is not an ontology. It should be an object with a "nodes" list, like {"nodes": []}.');
+        'This file is not an ontology in this tool\'s JSON-LD format. It should be an object with "@context" and a "nodes" list, like the example file animals.json.');
+    }
+    if (!has(data, '@context')) {
+      return makeError('not-json-ld',
+        'This file is not in this tool\'s JSON-LD format: it has no "@context". Files in the earlier plain-JSON format can\'t be opened.',
+        { field: '@context' });
+    }
+    if (!isPlainObject(data['@context'])) {
+      return makeError('wrong-type',
+        'This file is not in this tool\'s JSON-LD format: its "@context" is not written in curly brackets { }.',
+        { field: '@context' });
     }
     if (!has(data, 'nodes')) {
       return makeError('missing-field',
-        'This file has no "nodes" list, so it can\'t be opened. The file should look like {"nodes": [ ... ]}.',
+        'This file has no "nodes" list, so it can\'t be opened. After "@context", add "nodes": [ ... ].',
         { field: 'nodes' });
     }
     if (!Array.isArray(data.nodes)) {
@@ -246,11 +323,15 @@
       if (key === '') {
         return nodeError('blank-name', 'name', node, i, N + ' has a blank "name". Give it a name.');
       }
+      if (!isEncodableName(node.name)) {
+        return nodeError('unencodable-name', 'name', node, i, N + ' has a "name" containing a broken character' +
+          ' (an unpaired surrogate), so it can\'t be made into a reference. Retype the name.');
+      }
       if (seen.has(key)) {
         var m = seen.get(key);
         return nodeError('duplicate-name', 'name', node, i,
           nodeLabel(node, i) + ' has the same name as node ' + (m + 1) + shownName(nodes[m].name) +
-          '. Names must be different, ignoring capital letters and spaces at the start or end. Rename or remove one of them.',
+          '. Names must be different, ignoring capital letters, spaces at the start or end, and how accented letters are stored. Rename or remove one of them.',
           { otherNodeIndex: m });
       }
       seen.set(key, i);
@@ -278,15 +359,20 @@
         var at = { connectionIndex: j };
         if (!isPlainObject(c)) {
           return nodeError('wrong-type', 'connections[]', node, i, connLabel(node, i, j) +
-            ' is not written correctly. Each connection should look like { "to": "Animal", "label": "is a" }.', at);
+            ' is not written correctly. Each connection should look like { "to": "#Animal", "label": "is a" }.', at);
         }
         if (!has(c, 'to')) {
           return nodeError('missing-field', 'connections[].to', node, i, connLabel(node, i, j) +
-            ' has no "to". Add the name of the node it points to.', at);
+            ' has no "to". Add a reference to the node it points to, such as "to": "#Animal".', at);
         }
         if (typeof c.to !== 'string') {
           return nodeError('wrong-type', 'connections[].to', node, i, connLabel(node, i, j) +
-            ' has a "to" that is not text. Put the node name in double quotes.', at);
+            ' has a "to" that is not text. Write the reference in double quotes, such as "#Animal".', at);
+        }
+        if (refToName(c.to) === null) {
+          return nodeError('bad-reference', 'connections[].to', node, i, connLabel(node, i, j) + (c.to.charAt(0) !== '#'
+            ? ' has a "to" that is not a reference. Write "#" followed by the node\'s name, such as "#Animal", with a space written as %20.'
+            : ' has a "to" reference that can\'t be decoded into a node name. Check for a broken character, or a "%" that is not followed by two letters or digits (a space is written %20).'), at);
         }
         if (has(c, 'label') && typeof c.label !== 'string') {
           return nodeError('wrong-type', 'connections[].label', node, i, connLabel(node, i, j) +
@@ -299,24 +385,63 @@
 
   /* ------------------------------------------------------- build pass */
 
-  // Copies checked data into a doc. Names and `to` are kept exactly.
+  // Copies checked data into a doc. Names are kept exactly; each `to` is
+  // decoded to the name it refers to. Never refuses.
+  // Warnings: one per kind, { code, message, count }, in a fixed order.
   function buildDoc(data) {
     var changed = false;
     var warnings = [];
+    var idsRewritten = 0;
+    var refsRewritten = 0;
     var nodes = data.nodes.map(function (n) {
+      if (!has(n, '@id') || n['@id'] !== nameToRef(n.name)) idsRewritten++;
       return {
         name: n.name,
         description: n.description,
         connections: n.connections.map(function (c) {
+          var to = refToName(c.to);
+          if (nameToRef(to) !== c.to) refsRewritten++;
           var label = '';
           if (has(c, 'label')) {
             label = cleanLabel(c.label);
             if (label !== c.label) changed = true;
           }
-          return { to: c.to, label: label };
+          return { to: to, label: label };
         })
       };
     });
+
+    if (!sameJson(data['@context'], STANDARD_CONTEXT)) {
+      warnings.push({
+        code: 'context-replaced',
+        message: 'This file\'s "@context" is not the standard one. The tool reads fields by their names only,' +
+          ' and saving will replace the context with the standard one.',
+        count: 1
+      });
+      changed = true;
+    }
+    if (idsRewritten > 0) {
+      warnings.push({
+        code: 'id-rewritten',
+        message: idsRewritten === 1
+          ? '1 node has an "@id" that is missing or does not match its name. The tool uses the name, and saving will rewrite the "@id".'
+          : idsRewritten + ' nodes have an "@id" that is missing or does not match their name. The tool uses the names, and saving will rewrite each "@id".',
+        count: idsRewritten
+      });
+      changed = true;
+    }
+    if (refsRewritten > 0) {
+      warnings.push({
+        code: 'reference-rewritten',
+        message: (refsRewritten === 1
+          ? '1 connection has a "to" reference that is not written the standard way'
+          : refsRewritten + ' connections have a "to" reference that is not written the standard way') +
+          ', such as "#Living thing" instead of "#Living%20thing". Saving will rewrite ' +
+          (refsRewritten === 1 ? 'it.' : 'them.'),
+        count: refsRewritten
+      });
+      changed = true;
+    }
     return { doc: { nodes: nodes }, warnings: warnings, changed: changed };
   }
 
@@ -357,7 +482,7 @@
   }
 
   function writeConnection(c) {
-    var s = '{ "to": ' + JSON.stringify(c.to);
+    var s = '{ "to": ' + JSON.stringify(nameToRef(c.to));
     if (c.label !== '' && c.label !== undefined && c.label !== null) {
       s += ', "label": ' + JSON.stringify(c.label);
     }
@@ -366,16 +491,18 @@
 
   /*
    * serializeOntology(doc) -> string
-   * Assumes a valid doc. Writes the spec's canonical layout: two-space
-   * indentation, fixed key order, LF line endings, one final newline.
+   * Assumes a valid doc. Writes the spec's canonical layout: the standard
+   * @context, two-space indentation, fixed key order, each node's @id worked
+   * out from its name, LF line endings, one final newline.
    */
   function serializeOntology(doc) {
     var nodes = doc.nodes;
-    if (nodes.length === 0) return '{\n  "nodes": []\n}\n';
+    if (nodes.length === 0) return ['{'].concat(CONTEXT_LINES, ['  "nodes": []', '}']).join('\n') + '\n';
 
-    var lines = ['{', '  "nodes": ['];
+    var lines = ['{'].concat(CONTEXT_LINES, ['  "nodes": [']);
     nodes.forEach(function (n, i) {
       lines.push('    {');
+      lines.push('      "@id": ' + JSON.stringify(nameToRef(n.name)) + ',');
       lines.push('      "name": ' + JSON.stringify(n.name) + ',');
       lines.push('      "description": ' + JSON.stringify(n.description) + ',');
       var conns = n.connections;
@@ -402,6 +529,9 @@
     serializeOntology: serializeOntology,
     nameKey: nameKey,
     cleanLabel: cleanLabel,
+    nameToRef: nameToRef,
+    refToName: refToName,
+    isEncodableName: isEncodableName,
     _findJsonErrorLine: findJsonErrorLine // for tests only
   };
 

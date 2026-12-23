@@ -85,7 +85,7 @@ A node holds three things only: a name, a description and its outgoing connectio
 **Web addresses**
 
 - A node's reference is `#` followed by its name, URI-encoded as JavaScript's `encodeURIComponent` does it, so "Living thing" becomes `#Living%20thing`. It is used as the node's `@id` and in `to` on every connection to it.
-- References are relative, so linked-data tools resolve them against wherever the file is published. No `@base` is written.
+- References are relative, so linked-data tools resolve them against wherever the file is published. No `@base` is written. Linked-data tools need the file's address as their base; tools that open the file from a path or web address supply it themselves. Text pasted into a tool with no base address loses the node data.
 - Renaming a node changes its reference. Every connection to it is updated in the same step, but links from outside the file to the old reference stop working.
 - A name that cannot be encoded, because it contains an unpaired surrogate character, is refused.
 - Labels stay as text. Linked-data tools see each connection as a link to its target with a text label; the tool does not map labels such as "is a" to standard properties.
@@ -201,7 +201,7 @@ model.js            model: data, file checks, edit rules, undo, reading and writ
 app.js              page: upload and download, graph and panel
 lib/                graph libraries, stored locally
 animals.json        example ontology
-tests/              model tests run in Node, and the 500-node test file; not needed to run the tool
+tests/              model tests run in Node, test-only libraries in tests/lib/, and the 500-node test file; not needed to run the tool
 ```
 
 - **Model first.** Edits change an in-memory model, and the graph and panel redraw from it. File checks and edit rules live in the model, so they can be tested without a browser.
@@ -234,5 +234,5 @@ The first version is complete when all of these pass.
 10. Copying the folder to a static host is enough to run the tool.
 11. A test file of 500 nodes and 1,000 connections meets the speed target.
 12. A name containing `<script>` appears as those characters and runs nothing.
-13. The example file, and any file the tool saves, is valid JSON-LD: a standard JSON-LD processor reads it without errors and without fetching anything, gives each node's name as `rdfs:label` and its description as `rdfs:comment`, and links each connection to its target node's `@id`.
+13. The example file, and any file the tool saves, is valid JSON-LD: a standard JSON-LD processor, given the file's address as its base, reads it without errors and without fetching anything, gives each node's name as `rdfs:label` and its description as `rdfs:comment`, and links each connection to its target node's `@id`.
 14. A file in the earlier plain-JSON format, without `@context`, is refused with a message saying it is not in this tool's JSON-LD format, and the current graph stays open.

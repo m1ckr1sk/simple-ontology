@@ -1,26 +1,40 @@
 {
+  "@context": {
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "so": "https://m1ckr1sk.github.io/simple-ontology/vocab#",
+    "nodes": "@graph",
+    "name": "rdfs:label",
+    "description": "rdfs:comment",
+    "connections": "so:connection",
+    "to": { "@id": "so:to", "@type": "@id" },
+    "label": "so:label"
+  },
   "nodes": [
     {
+      "@id": "#Living%20thing",
       "name": "Living thing",
       "description": "Anything that is or was alive.",
       "connections": []
     },
     {
+      "@id": "#Animal",
       "name": "Animal",
       "description": "A living thing that eats and moves.",
-      "connections": [{ "to": "Living thing", "label": "is a" }]
+      "connections": [{ "to": "#Living%20thing", "label": "is a" }]
     },
     {
+      "@id": "#Dog",
       "name": "Dog",
       "description": "A domesticated animal.",
-      "connections": [{ "to": "Animal", "label": "is a" }]
+      "connections": [{ "to": "#Animal", "label": "is a" }]
     },
     {
+      "@id": "#Person",
       "name": "Person",
       "description": "A human being.",
       "connections": [
-        { "to": "Animal", "label": "is a" },
-        { "to": "Dog", "label": "owns" }
+        { "to": "#Animal", "label": "is a" },
+        { "to": "#Dog", "label": "owns" }
       ]
     }
   ]

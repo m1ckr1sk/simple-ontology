@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { parseOntology, serializeOntology, nameKey, cleanLabel, _findJsonErrorLine } = require('../model.js');
+const { CONTEXT, CONTEXT_LINES, withContext, asFile, ctxText } = require('./helpers.js');
 
 const ROOT = path.join(__dirname, '..');
 const ANIMALS = path.join(ROOT, 'animals.json');
@@ -73,16 +74,18 @@ test('node and connection order are kept', () => {
 });
 
 test('"label": "" reads as no label and is written without label', () => {
-  const text = '{"nodes":[{"name":"A","description":"","connections":[{"to":"A","label":""}]}]}';
+  const text = ctxText('{"nodes":[{"@id":"#A","name":"A","description":"","connections":[{"to":"#A","label":""}]}]}');
   const doc = load(text);
   assert.strictEqual(doc.nodes[0].connections[0].label, '');
   const out = serializeOntology(doc);
-  assert.ok(!out.includes('label'), out);
-  assert.ok(out.includes('"connections": [{ "to": "A" }]'), out);
+  // The context defines the term "label"; the nodes part must not use it.
+  assert.ok(out.startsWith('{\n' + CONTEXT_LINES), out);
+  assert.ok(!out.slice(CONTEXT_LINES.length + 2).includes('label'), out);
+  assert.ok(out.includes('"connections": [{ "to": "#A" }]'), out);
 });
 
 test('missing label reads as empty string', () => {
-  const doc = load('{"nodes":[{"name":"A","description":"","connections":[{"to":"A"}]}]}');
+  const doc = load(ctxText('{"nodes":[{"@id":"#A","name":"A","description":"","connections":[{"to":"#A"}]}]}'));
   assert.strictEqual(doc.nodes[0].connections[0].label, '');
 });
 
@@ -116,8 +119,7 @@ test('non-ASCII characters are written as-is, not escaped', () => {
 });
 
 test('JSON.parse of the output deep-equals the expected plain object', () => {
-  const expected = {
-    nodes: [
+  const expected = asFile([
       { name: 'Empty', description: '', connections: [] },
       { name: 'Multi', description: 'Line one\nLine two\n\nLine four', connections: [{ to: 'Empty', label: 'is a' }] },
       { name: 'Café ünïcödé 日本語 🐕', description: 'Emoji 🦊🧬 and accents é', connections: [
@@ -129,8 +131,9 @@ test('JSON.parse of the output deep-equals the expected plain object', () => {
         { to: 'Café ünïcödé 日本語 🐕', label: 'say "hi"' },
         { to: 'Empty' }
       ] }
-    ]
-  };
+  ]);
+  assert.strictEqual(expected.nodes[3]['@id'], '#Quote%20%22and%22%20back%5Cslash');
+  assert.strictEqual(expected.nodes[2].connections[0].to, '#Multi');
   assert.deepStrictEqual(JSON.parse(serializeOntology(tricky)), expected);
 });
 
@@ -147,17 +150,18 @@ test('output has no CR, exactly one final LF and no BOM', () => {
 test('connection layout: none, one inline, two or more on their own lines', () => {
   const out = serializeOntology(tricky);
   assert.ok(out.includes('      "connections": []\n'));
-  assert.ok(out.includes('      "connections": [{ "to": "Empty", "label": "is a" }]\n'));
+  assert.ok(out.includes('      "connections": [{ "to": "#Empty", "label": "is a" }]\n'));
   assert.ok(out.includes(
     '      "connections": [\n' +
-    '        { "to": "Multi", "label": "größer als" },\n' +
-    '        { "to": "Empty" }\n' +
+    '        { "to": "#Multi", "label": "größer als" },\n' +
+    '        { "to": "#Empty" }\n' +
     '      ]\n'));
 });
 
 test('empty ontology output is exact', () => {
-  assert.strictEqual(serializeOntology({ nodes: [] }), '{\n  "nodes": []\n}\n');
-  assert.strictEqual(roundTrip('{"nodes":[]}'), '{\n  "nodes": []\n}\n');
+  const empty = '{\n' + CONTEXT_LINES + '  "nodes": []\n}\n';
+  assert.strictEqual(serializeOntology({ nodes: [] }), empty);
+  assert.strictEqual(roundTrip(ctxText('{"nodes":[]}')), empty);
 });
 
 test('a leading BOM is stripped when reading', () => {
@@ -166,8 +170,8 @@ test('a leading BOM is stripped when reading', () => {
 });
 
 test('non-canonical files keep their content but not their exact bytes', () => {
-  const messy = '{"nodes":[{"connections":[{"label":"is a","to":"B"}],"description":"d","name":"A"},' +
-    '{"name":"B","description":"","connections":[]}]}\r\n';
+  const messy = ctxText('{"nodes":[{"connections":[{"label":"is a","to":"#B"}],"description":"d","name":"A","@id":"#A"},' +
+    '{"name":"B","@id":"#B","description":"","connections":[]}]}\r\n');
   const out = roundTrip(messy);
   assert.notStrictEqual(out, messy);
   assert.deepStrictEqual(JSON.parse(out), JSON.parse(messy));
@@ -187,7 +191,7 @@ test('invalid JSON returns ok: false and does not throw', () => {
 });
 
 test('top level not an object, or nodes not a list, returns ok: false', () => {
-  for (const text of ['[]', 'null', '42', '"x"', '{}', '{"nodes": {}}', '{"nodes": null}']) {
+  for (const text of ['[]', 'null', '42', '"x"', '{}', ctxText('{}'), ctxText('{"nodes": {}}'), ctxText('{"nodes": null}')]) {
     let r;
     assert.doesNotThrow(() => { r = parseOntology(text); });
     assert.strictEqual(r.ok, false, text);
@@ -205,8 +209,9 @@ test('successful parse result has the agreed shape', () => {
 // ---------------------------------------------------------------- Task 2: refusals
 
 // Builds file text from a list of nodes (any values), for refusal tests.
+// Adds the context, each node's @id and references in `to` (see helpers.js).
 function fileWith(nodes) {
-  return JSON.stringify({ nodes });
+  return JSON.stringify(asFile(nodes));
 }
 
 function refuse(text) {
@@ -262,14 +267,14 @@ test('T2: top level that is not an object is refused as not an ontology', () => 
 });
 
 test('T2: missing nodes list is refused', () => {
-  const e = refuse('{"node": []}');
+  const e = refuse(ctxText('{"node": []}'));
   assertError(e, { code: 'missing-field', field: 'nodes' });
   assert.match(e.message, /no "nodes" list/);
 });
 
 test('T2: nodes that is not a list is refused (null counts as wrong type)', () => {
   for (const t of ['{"nodes": {}}', '{"nodes": null}', '{"nodes": "a"}']) {
-    const e = refuse(t);
+    const e = refuse(ctxText(t));
     assertError(e, { code: 'wrong-type', field: 'nodes' });
     assert.match(e.message, /"nodes" in this file is not a list/);
   }
@@ -376,10 +381,12 @@ test('T2: a "to" that is not text is refused (null counts as wrong type)', () =>
   }
 });
 
-test('T2: an empty "to" is not refused (Task 3 lists it as a missing target)', () => {
-  const r = parseOntology(fileWith([ok('Dog', { connections: [{ to: '' }] })]));
+test('T2: a "to" of "#" is not refused (Task 3 lists it as a missing target); "" is not a reference', () => {
+  const r = parseOntology(fileWith([ok('Dog', { connections: [{ to: '' }] })])); // asFile writes "#"
   assert.strictEqual(r.ok, true);
   assert.deepStrictEqual(r.doc.nodes[0].connections, [{ to: '', label: '' }]);
+  const e = refuse(JSON.stringify(withContext([{ '@id': '#Dog', name: 'Dog', description: '', connections: [{ to: '' }] }])));
+  assertError(e, { code: 'bad-reference', field: 'connections[].to', nodeIndex: 0, nodeName: 'Dog', connectionIndex: 0 });
 });
 
 test('T2: a label that is present but not text is refused, including null', () => {
@@ -454,6 +461,7 @@ test('T2: the doc holds only data-model fields', () => {
   const r = parseOntology(fileWith([ok('A', { extra: 1, connections: [{ to: 'A', label: 'x', weight: 2 }] })]));
   assert.strictEqual(r.ok, true);
   assert.deepStrictEqual(r.doc, { nodes: [{ name: 'A', description: '', connections: [{ to: 'A', label: 'x' }] }] });
+  assert.ok(!('@context' in r.doc) && !('@id' in r.doc.nodes[0]));
 });
 
 // ---------------------------------------------------------------- Task 2: helpers

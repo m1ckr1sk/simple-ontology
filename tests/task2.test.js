@@ -15,9 +15,11 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const model = require(path.join(ROOT, 'model.js'));
 const { parseOntology, serializeOntology, nameKey, cleanLabel, _findJsonErrorLine: scan } = model;
+const { CONTEXT, withContext, asFile, ctxText } = require('./helpers.js');
 
 const ANIMALS = fs.readFileSync(path.join(ROOT, 'animals.json'), 'utf8');
-const CODES = ['not-text', 'invalid-json', 'not-ontology', 'missing-field', 'wrong-type', 'blank-name', 'duplicate-name'];
+const CODES = ['not-text', 'invalid-json', 'not-ontology', 'not-json-ld', 'missing-field', 'wrong-type', 'blank-name',
+  'unencodable-name', 'duplicate-name', 'bad-reference'];
 const ALLOWED_KEYS = ['code', 'message', 'line', 'nodeIndex', 'nodeName', 'field', 'connectionIndex', 'otherNodeIndex'];
 
 /* ------------------------------------------------------------ helpers */
@@ -34,7 +36,8 @@ function mulberry32(seed) {
 function node(name, extra) {
   return Object.assign({ name, description: '', connections: [] }, extra);
 }
-function file(nodes) { return JSON.stringify({ nodes }, null, 2); }
+// File text in the JSON-LD format: context, each node's @id, `to` as references (see helpers.js).
+function file(nodes) { return JSON.stringify(asFile(nodes), null, 2); }
 
 // Checks the shape every refusal must have, and returns the error.
 function refused(text, code) {
@@ -309,7 +312,7 @@ test('T2: a file that is null, [], "text", 42, true or {} without nodes is refus
     assert.ok(!('nodeIndex' in e) && !('line' in e));
   }
   for (const t of ['{}', '{"Nodes": []}', '{"node": []}', '{"__proto__": {"nodes": []}}']) {
-    const e = refused(t, 'missing-field');
+    const e = refused(ctxText(t), 'missing-field');
     assert.strictEqual(e.field, 'nodes');
     assert.match(e.message, /"nodes"/);
   }
@@ -317,7 +320,7 @@ test('T2: a file that is null, [], "text", 42, true or {} without nodes is refus
 
 test('T2: a "nodes" that is not a list is refused (null, number, text, object)', () => {
   for (const v of ['null', '1', '"a"', '{}', '{"0": {"name":"A","description":"","connections":[]}}', 'true']) {
-    const e = refused('{"nodes": ' + v + '}', 'wrong-type');
+    const e = refused(ctxText('{"nodes": ' + v + '}'), 'wrong-type');
     assert.strictEqual(e.field, 'nodes');
     assert.match(e.message, /"nodes"/);
   }
@@ -325,7 +328,7 @@ test('T2: a "nodes" that is not a list is refused (null, number, text, object)',
 
 test('T2: a node that is an array, string, number or null is refused, naming its position', () => {
   for (const v of ['[]', '["A","",[]]', '"Dog"', '1', 'null', 'true']) {
-    const t = '{"nodes": [{"name":"A","description":"","connections":[]}, ' + v + ']}';
+    const t = ctxText('{"nodes": [{"@id":"#A","name":"A","description":"","connections":[]}, ' + v + ']}');
     const e = refused(t, 'wrong-type');
     assert.strictEqual(e.nodeIndex, 1);
     assert.strictEqual(e.field, 'nodes[]');
@@ -336,7 +339,7 @@ test('T2: a node that is an array, string, number or null is refused, naming its
 });
 
 test('T2: an empty nodes list opens', () => {
-  const r = accepted('{"nodes": []}');
+  const r = accepted(ctxText('{"nodes": []}'));
   assert.deepStrictEqual(r.doc, { nodes: [] });
   assert.deepStrictEqual(r.warnings, []);
   assert.strictEqual(r.changed, false);
@@ -409,7 +412,7 @@ test('T2: missing or wrongly typed "connections[].to" is refused naming node and
 });
 
 test('T2: an empty "to" is not refused (becomes a Task 3 missing target)', () => {
-  const r = accepted(file([node('Dog', { connections: [{ to: '' }] })]));
+  const r = accepted(JSON.stringify(withContext([{ '@id': '#Dog', name: 'Dog', description: '', connections: [{ to: '#' }] }])));
   assert.deepStrictEqual(r.doc.nodes[0].connections, [{ to: '', label: '' }]);
 });
 
@@ -435,10 +438,10 @@ test('T2: a missing label, "" and a spaces-only label all mean no label', () => 
 
 test('T2: inherited properties do not count as present (toString, constructor, __proto__)', () => {
   // A node with only a "__proto__" key holding the fields must still be missing "name".
-  const e = refused('{"nodes":[{"__proto__":{"name":"A","description":"","connections":[]}}]}', 'missing-field');
+  const e = refused(ctxText('{"nodes":[{"__proto__":{"name":"A","description":"","connections":[]}}]}'), 'missing-field');
   assert.strictEqual(e.field, 'name');
   // Connection with __proto__ label holder: no own "to".
-  const e2 = refused('{"nodes":[{"name":"A","description":"","connections":[{"__proto__":{"to":"A"}}]}]}', 'missing-field');
+  const e2 = refused(ctxText('{"nodes":[{"@id":"#A","name":"A","description":"","connections":[{"__proto__":{"to":"#A"}}]}]}'), 'missing-field');
   assert.strictEqual(e2.field, 'connections[].to');
 });
 
@@ -449,12 +452,12 @@ test('T2: only the first problem is reported, in the agreed order', () => {
   let e = refused(file([{ name: 'A', connections: [] }, { description: '' }]));
   assert.deepStrictEqual([e.nodeIndex, e.field], [0, 'description']);
   // Within a node: name before description before connections.
-  e = refused(JSON.stringify({ nodes: [{ connections: 5 }] }));
+  e = refused(file([{ connections: 5 }]));
   assert.strictEqual(e.field, 'name');
-  e = refused(JSON.stringify({ nodes: [{ name: 'A', connections: 5 }] }));
+  e = refused(file([{ name: 'A', connections: 5 }]));
   assert.strictEqual(e.field, 'description');
   // Duplicate is checked before description of the later node.
-  e = refused(JSON.stringify({ nodes: [node('A'), { name: 'a' }] }));
+  e = refused(file([node('A'), { name: 'a' }]));
   assert.strictEqual(e.code, 'duplicate-name');
   // Connection entry, then to, then label; earlier connection first.
   e = refused(file([node('A', { connections: [{ to: 'A', label: 1 }, 5] })]));
@@ -502,8 +505,12 @@ test('T2: duplicate is reported on the later node with the first earlier match',
 
 test('T2: names differing inside (not only at the ends) are not duplicates', () => {
   accepted(file([node('Dog'), node('D og'), node('Dogs'), node('Do g'), node('dog house')]));
-  // Different Unicode forms are different names (no normalisation is specified).
-  accepted(file([node('Caf\u00e9'), node('Cafe\u0301')]));
+});
+
+test('T2b: the same name stored as composed or decomposed accents is a duplicate (NFC)', () => {
+  const e = refused(file([node('Caf\u00e9'), node('Cafe\u0301')]), 'duplicate-name');
+  assert.deepStrictEqual([e.nodeIndex, e.otherNodeIndex, e.nodeName], [1, 0, 'Cafe\u0301']);
+  assert.match(e.message, /how accented letters are stored/);
 });
 
 test('T2: __proto__, constructor, toString and hasOwnProperty work as names', () => {
@@ -584,7 +591,8 @@ test('T2: messages contain no file text apart from the shortened node name(s)', 
     assert.ok(!e.message.includes('1234'), code + ': ' + e.message);
   }
   // Top level with extra fields holding secrets.
-  for (const t of [JSON.stringify({ [SECRET]: 1 }), JSON.stringify({ nodes: SECRET }), JSON.stringify([SECRET]), JSON.stringify(SECRET)]) {
+  for (const t of [JSON.stringify({ [SECRET]: 1 }), JSON.stringify({ nodes: SECRET }), JSON.stringify([SECRET]), JSON.stringify(SECRET),
+    JSON.stringify({ '@context': CONTEXT, [SECRET]: 1 }), JSON.stringify(withContext(SECRET)), JSON.stringify({ '@context': SECRET, nodes: [] })]) {
     const e = refused(t);
     assert.ok(!e.message.includes(SECRET), e.message);
   }
@@ -597,7 +605,7 @@ test('T2: after any refusal, a doc parsed earlier is untouched (AC 8)', () => {
   const snapshot = JSON.parse(JSON.stringify(first.doc));
   const before = serializeOntology(first.doc);
   const bad = [
-    '', '{', 'null', '{}', '{"nodes": 1}',
+    '', '{', 'null', '{}', ctxText('{}'), ctxText('{"nodes": 1}'),
     file([node('Dog'), node('dog')]),
     file([node('Dog', { description: null })]),
     file([node('Dog', { connections: [{ to: 'Dog', label: null }] })]),

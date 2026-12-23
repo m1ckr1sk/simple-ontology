@@ -50,7 +50,7 @@ Status: Done (23 December 2026). Every Task 2 check passed in testing, including
 
 ## Task 2b: JSON-LD file format
 
-Status: In progress. Added 23 December 2026, when the user chose JSON-LD with each node's `@id` worked out from its name.
+Status: Done (23 December 2026). 175 of 175 tests pass with `node --test`. jsonld.js 9.0.0 (test-only, in `tests/lib/`, hash-checked) confirms AC 13 at model level, with a base address supplied and no fetches. Code review: nothing to fix. Optional test tidying left for later: share the jsonld.js loading and triple checker between `tests/jsonld.test.js` and `tests/task2b-tester.test.js`, and add the `bad-reference` and `unencodable-name` faults to the seeded fault test in `tests/task2.test.js`. Added 23 December 2026, when the user chose JSON-LD with each node's `@id` worked out from its name.
 
 - **User can:** nothing new in the page. Every file the model writes is valid JSON-LD, and only files in this format open.
 - **Spec:** Purpose and scope; Data model and file format (file paragraph, field table, example, "Web addresses", connection rules); "Checks when a file opens", rows 1 to 5 and the last row; Opening and saving files, bullets 3 and 5; Technical design ("No outside requests").
@@ -73,7 +73,7 @@ Status: In progress. Added 23 December 2026, when the user chose JSON-LD with ea
 
 ## Task 3: File checks that open a file with warnings
 
-Status: Not started
+Status: In progress
 
 - **User can:** nothing new in the page yet. The model opens imperfect files and reports what it found.
 - **Spec:** "Checks when a file opens", rows 2, 3 and 4; Connection rules (exact repeats; loops allowed).
@@ -85,6 +85,9 @@ Status: Not started
   - A file whose labels were trimmed opens as changed, with a warning saying how many labels had spaces removed.
   - A self-loop such as Person "knows" Person opens with no warning.
   - Two connections between the same nodes with different labels are both kept.
+  - A `to` that differs from a node's name only by case, spaces or NFC form is listed as a missing target, because `to` must match exactly.
+  - A `"#"` reference opens with an empty target name. It is listed as missing, and Task 5 must offer only "Remove connection" for it, not "Create node".
+  - JSON-LD keywords in the wrong place, such as `@type` on a node or `@id` on a connection, are named in the unknown-fields warning. `@context` at the top level and `@id` on a node are not.
 - **UX design:** No. **Very small:** No.
 
 ## Task 4: Model edit rules for nodes
@@ -95,6 +98,7 @@ Status: Not started
 - **Spec:** Editing table rows "Add a node", "Rename a node", "Edit a description", "Delete a node"; paragraph after the table ("An invalid name ... changes nothing"); Opening and saving files (new items go last).
 - **Checks:** Node tests cover each of these cases.
   - Adding a node with a valid name puts it last.
+  - Add and rename refuse a name that `isEncodableName` rejects (an unpaired surrogate), so the writer can never throw. This also applies to "Create while connecting" in Task 5.
   - Adding "dog" when "Dog" exists is refused with a clear message, and the model is unchanged (AC 6, model half).
   - Blank names are refused.
   - Renaming Animal to Creature updates the connections from Dog and Person (AC 4, without undo).
