@@ -924,6 +924,332 @@
     return list;
   }
 
+  /* ------------------------------------------- edit rules: connections */
+
+  /*
+   * A connection is identified by a ref { from, to, label }: the exact stored
+   * source name, target name and label. A missing or undefined label counts
+   * as ''. Refs, not indexes, are used so a held ref stays valid across undo
+   * and redo. No edit here adds a new missing target: a new or changed target
+   * is always an existing node, or one created in the same step.
+   */
+
+  function connectionNotFound() {
+    return makeError('connection-not-found',
+      'That connection no longer exists. It may have been changed or deleted.');
+  }
+
+  // The ref's parts with the label made '', or null if the ref is not usable.
+  function readRef(ref) {
+    if (!isPlainObject(ref)) return null;
+    var label = ref.label === undefined ? '' : ref.label;
+    if (typeof ref.from !== 'string' || typeof ref.to !== 'string' || typeof label !== 'string') return null;
+    return { from: ref.from, to: ref.to, label: label };
+  }
+
+  /*
+   * findConnection(doc, ref) -> { nodeIndex, index } | null
+   * The connection matching ref exactly (from, to and label). A missing or
+   * undefined label counts as ''. null if the ref is not usable or stale.
+   */
+  function findConnection(doc, ref) {
+    var r = readRef(ref);
+    if (!r) return null;
+    var nodeIndex = findNodeIndex(doc, r.from);
+    if (nodeIndex === -1) return null;
+    var conns = doc.nodes[nodeIndex].connections;
+    for (var j = 0; j < conns.length; j++) {
+      if (conns[j].to === r.to && conns[j].label === r.label) return { nodeIndex: nodeIndex, index: j };
+    }
+    return null;
+  }
+
+  // The stored name of the node that `text` refers to: an exact match first,
+  // then the one node with the same nameKey (so "dog" finds "Dog"), else null.
+  function resolveTarget(doc, text) {
+    if (findNodeIndex(doc, text) !== -1) return text;
+    var key = nameKey(text);
+    if (key === '') return null;
+    var nodes = doc.nodes;
+    for (var i = 0; i < nodes.length; i++) if (nameKey(nodes[i].name) === key) return nodes[i].name;
+    return null;
+  }
+
+  function repeatError(from, to, label, field) {
+    return makeError('repeat-connection', quoted(from) + ' already has a connection to ' + quoted(to) +
+      (label === '' ? ' with no label' : ' labelled ' + quoted(label)) +
+      '. Connections between the same two nodes need different labels.',
+      { field: field, from: from, to: to, label: label });
+  }
+
+  // True if `conns` holds a connection to `to` with `label`, other than the one at `skip`.
+  function hasRepeat(conns, to, label, skip) {
+    for (var j = 0; j < conns.length; j++) {
+      if (j !== skip && conns[j].to === to && conns[j].label === label) return true;
+    }
+    return false;
+  }
+
+  function labelNotText() {
+    return makeError('wrong-type', 'The label must be text.', { field: 'label' });
+  }
+
+  function replaceConnections(n, conns) {
+    return { name: n.name, description: n.description, connections: conns };
+  }
+
+  /*
+   * Reads a typed target and finds or creates its node.
+   * -> { ok: false, error } | { ok: true, nodes, to, created?, settled? }
+   * nodes is doc.nodes, or a new list with the created node last.
+   * `current` (retarget only) is the connection's present `to`: when the
+   * target resolves to it, `same` is true and nothing is created.
+   */
+  function targetFor(doc, target, options, current) {
+    if (typeof target !== 'string') {
+      return fail(makeError('wrong-type', 'The name of the node to connect to must be text.', { field: 'to' }));
+    }
+    var trimmed = target.trim();
+    if (nameKey(trimmed) === '') {
+      return fail(makeError('blank-name', 'Type the name of the node to connect to.', { field: 'to' }));
+    }
+    var resolved = resolveTarget(doc, target);
+    if (resolved !== null) return { ok: true, nodes: doc.nodes, to: resolved, same: resolved === current };
+    var create = options !== null && typeof options === 'object' && options.createTarget === true;
+    if (!create) {
+      // Blank names were refused above, so the only bar to creating is a broken character.
+      var canCreate = isEncodableName(trimmed);
+      return fail(makeError('target-not-found', 'There is no node called ' + quoted(trimmed) + '. ' + (canCreate
+        ? 'Choose an existing node, or create a new node called ' + quoted(trimmed) + '.'
+        : 'A node can\'t be created with this name because it contains a broken character. Choose an existing node.'),
+        { field: 'to', name: trimmed, canCreate: canCreate }));
+    }
+    var error = checkNodeName(doc, trimmed);
+    if (error) {
+      error.field = 'to';
+      return fail(error);
+    }
+    var settled = countPointingTo(doc.nodes, trimmed) - (current === trimmed ? 1 : 0);
+    return { ok: true, nodes: insertNode(doc, trimmed, '').nodes, to: trimmed, created: trimmed, settled: settled };
+  }
+
+  function createdMessage(from, t) {
+    var message = 'Created ' + quoted(t.created) + ' and connected ' + quoted(from) + ' to it.';
+    if (t.settled > 0) message += ' ' + settleMessage(t.settled, t.created);
+    return message;
+  }
+
+  /*
+   * addConnection(doc, from, target, label = '', options = {})
+   *   -> { ok, doc, info } | { ok: false, error }
+   * Appends { to, label } last in `from`'s connections. The target is
+   * trimmed and resolved (exact name, else the node with the same nameKey).
+   * With options.createTarget true, an unknown target is created last, in the
+   * same step. Self-loops are allowed.
+   * info: { changed: true, connection: { from, to, label }, index,
+   *         created? (the new node's name), settled?, message? }
+   */
+  function addConnection(doc, from, target, label, options) {
+    var fromIndex = findNodeIndex(doc, from);
+    if (fromIndex === -1) {
+      var e = notFound(from);
+      e.field = 'from';
+      return fail(e);
+    }
+    if (label === undefined) label = '';
+    if (typeof label !== 'string') return fail(labelNotText());
+    label = cleanLabel(label);
+
+    var t = targetFor(doc, target, options);
+    if (!t.ok) return t;
+    var source = doc.nodes[fromIndex];
+    if (hasRepeat(source.connections, t.to, label, -1)) return fail(repeatError(from, t.to, label, 'label'));
+
+    var nodes = t.nodes.slice();
+    nodes[fromIndex] = replaceConnections(source, source.connections.concat([{ to: t.to, label: label }]));
+    var info = { changed: true, connection: { from: from, to: t.to, label: label }, index: source.connections.length };
+    if (t.created !== undefined) {
+      info.created = t.created;
+      info.settled = t.settled;
+      info.message = createdMessage(from, t);
+    }
+    return { ok: true, doc: { nodes: nodes }, info: info };
+  }
+
+  /*
+   * setConnectionLabel(doc, ref, label) -> { ok, doc, info } | { ok: false, error }
+   * The label is trimmed; '' or spaces clear it. Keeps the connection's place.
+   * info: { changed, previous, connection, index }
+   */
+  function setConnectionLabel(doc, ref, label) {
+    var at = findConnection(doc, ref);
+    if (!at) return fail(connectionNotFound());
+    if (typeof label !== 'string') return fail(labelNotText());
+    var previous = readRef(ref);
+    var clean = cleanLabel(label);
+    if (clean === previous.label) {
+      return { ok: true, doc: doc, info: { changed: false, previous: previous, connection: previous, index: at.index } };
+    }
+    var source = doc.nodes[at.nodeIndex];
+    if (hasRepeat(source.connections, previous.to, clean, at.index)) {
+      return fail(repeatError(previous.from, previous.to, clean, 'label'));
+    }
+    var conns = source.connections.slice();
+    conns[at.index] = { to: previous.to, label: clean };
+    var nodes = doc.nodes.slice();
+    nodes[at.nodeIndex] = replaceConnections(source, conns);
+    return {
+      ok: true,
+      doc: { nodes: nodes },
+      info: { changed: true, previous: previous, connection: { from: previous.from, to: previous.to, label: clean }, index: at.index }
+    };
+  }
+
+  /*
+   * setConnectionTarget(doc, ref, target, options = {})
+   *   -> { ok, doc, info } | { ok: false, error }
+   * The target is read as in addConnection, including options.createTarget.
+   * Keeps the connection's place; a dangling connection is settled.
+   * info: { changed, previous, connection, index, created?, settled?, message? }
+   */
+  function setConnectionTarget(doc, ref, target, options) {
+    var at = findConnection(doc, ref);
+    if (!at) return fail(connectionNotFound());
+    var previous = readRef(ref);
+    var t = targetFor(doc, target, options, previous.to);
+    if (!t.ok) return t;
+    if (t.same) {
+      return { ok: true, doc: doc, info: { changed: false, previous: previous, connection: previous, index: at.index } };
+    }
+    var source = doc.nodes[at.nodeIndex];
+    if (hasRepeat(source.connections, t.to, previous.label, at.index)) {
+      return fail(repeatError(previous.from, t.to, previous.label, 'to'));
+    }
+    var conns = source.connections.slice();
+    conns[at.index] = { to: t.to, label: previous.label };
+    var nodes = t.nodes.slice();
+    nodes[at.nodeIndex] = replaceConnections(source, conns);
+    var info = {
+      changed: true,
+      previous: previous,
+      connection: { from: previous.from, to: t.to, label: previous.label },
+      index: at.index
+    };
+    if (t.created !== undefined) {
+      info.created = t.created;
+      info.settled = t.settled;
+      info.message = createdMessage(previous.from, t);
+    }
+    return { ok: true, doc: { nodes: nodes }, info: info };
+  }
+
+  /*
+   * reverseConnection(doc, ref) -> { ok, doc, info } | { ok: false, error }
+   * Moves A -> B to B -> A, keeping the label, last in B's connections. A
+   * self-loop is a no-op. info: { changed, previous, connection, index }
+   * (index is the place in the new source's list).
+   */
+  function reverseConnection(doc, ref) {
+    var at = findConnection(doc, ref);
+    if (!at) return fail(connectionNotFound());
+    var previous = readRef(ref);
+    if (previous.from === previous.to) {
+      return { ok: true, doc: doc, info: { changed: false, previous: previous, connection: previous, index: at.index } };
+    }
+    var toIndex = findNodeIndex(doc, previous.to);
+    if (toIndex === -1) {
+      return fail(makeError('target-missing', 'This connection can\'t be reversed because there is no node called ' +
+        quoted(previous.to) + '. Create the node or remove the connection first.', { name: previous.to }));
+    }
+    var target = doc.nodes[toIndex];
+    if (hasRepeat(target.connections, previous.from, previous.label, -1)) {
+      return fail(repeatError(previous.to, previous.from, previous.label));
+    }
+    var source = doc.nodes[at.nodeIndex];
+    var nodes = doc.nodes.slice();
+    nodes[at.nodeIndex] = replaceConnections(source, source.connections.filter(function (c, j) { return j !== at.index; }));
+    nodes[toIndex] = replaceConnections(target, target.connections.concat([{ to: previous.from, label: previous.label }]));
+    return {
+      ok: true,
+      doc: { nodes: nodes },
+      info: {
+        changed: true,
+        previous: previous,
+        connection: { from: previous.to, to: previous.from, label: previous.label },
+        index: target.connections.length
+      }
+    };
+  }
+
+  /*
+   * deleteConnection(doc, ref) -> { ok, doc, info } | { ok: false, error }
+   * Removes that connection only (also "Remove connection" for a missing
+   * target). info: { changed: true, connection, index }
+   */
+  function deleteConnection(doc, ref) {
+    var at = findConnection(doc, ref);
+    if (!at) return fail(connectionNotFound());
+    var source = doc.nodes[at.nodeIndex];
+    var nodes = doc.nodes.slice();
+    nodes[at.nodeIndex] = replaceConnections(source, source.connections.filter(function (c, j) { return j !== at.index; }));
+    return { ok: true, doc: { nodes: nodes }, info: { changed: true, connection: readRef(ref), index: at.index } };
+  }
+
+  /*
+   * createMissingTarget(doc, name) -> { ok, doc, info } | { ok: false, error }
+   * "Create node" for a missing target: adds a node named exactly `name`
+   * (the `to` text, not trimmed) last, settling every connection to it.
+   * Succeeds exactly when findMissingTargets gives canCreate: true for it.
+   * info: { changed: true, name, index, settled, message }
+   */
+  function createMissingTarget(doc, name) {
+    if (typeof name !== 'string') {
+      return fail(makeError('not-missing', 'The name of the missing node must be text.', { name: name }));
+    }
+    if (findNodeIndex(doc, name) !== -1 || countPointingTo(doc.nodes, name) === 0) {
+      return fail(makeError('not-missing', 'Nothing needs settling for ' + quoted(name) +
+        ': no connection points to a missing node with that name.', { name: name }));
+    }
+    var error = checkNodeName(doc, name);
+    if (error) {
+      if (error.code === 'duplicate-name') {
+        return fail(makeError('cannot-create', 'A node called ' + quoted(name) +
+          ' can\'t be created because there is already a node called ' + quoted(error.otherName) +
+          '. Remove the connection, or rename ' + quoted(error.otherName) + ' to match it exactly.',
+          { name: name, reason: 'duplicate', otherName: error.otherName }));
+      }
+      var blank = error.code === 'blank-name';
+      return fail(makeError('cannot-create', 'A node can\'t be created for this connection because its target name ' +
+        (blank ? 'is blank' : 'contains a broken character') + '. Remove the connection instead.',
+        { name: name, reason: blank ? 'blank' : 'unencodable' }));
+    }
+    var settled = countPointingTo(doc.nodes, name);
+    return {
+      ok: true,
+      doc: insertNode(doc, name, ''),
+      info: {
+        changed: true,
+        name: name,
+        index: doc.nodes.length,
+        settled: settled,
+        message: 'Created ' + quoted(name) + '. ' + settleMessage(settled, name)
+      }
+    };
+  }
+
+  /*
+   * connectionLabels(doc) -> [label]
+   * The non-blank labels used in the file, each once (exact text), in
+   * first-seen order: node order, then connection order. For suggestions.
+   */
+  function connectionLabels(doc) {
+    var seen = new Set();
+    doc.nodes.forEach(function (n) {
+      n.connections.forEach(function (c) { if (c.label !== '') seen.add(c.label); });
+    });
+    return Array.from(seen);
+  }
+
   var api = {
     parseOntology: parseOntology,
     serializeOntology: serializeOntology,
@@ -936,6 +1262,14 @@
     deleteNode: deleteNode,
     incomingConnections: incomingConnections,
     findNodeIndex: findNodeIndex,
+    addConnection: addConnection,
+    setConnectionLabel: setConnectionLabel,
+    setConnectionTarget: setConnectionTarget,
+    reverseConnection: reverseConnection,
+    deleteConnection: deleteConnection,
+    createMissingTarget: createMissingTarget,
+    connectionLabels: connectionLabels,
+    findConnection: findConnection,
     nameKey: nameKey,
     cleanLabel: cleanLabel,
     nameToRef: nameToRef,

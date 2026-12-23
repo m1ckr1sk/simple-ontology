@@ -1,6 +1,6 @@
 # Ontology graph editor: first version tasks
 
-Source of truth: `simple-ontology-specification.md` (called SPEC.md below). Numbers in brackets such as (AC 4) are the spec's acceptance criteria 1 to 12.
+Source of truth: `simple-ontology-specification.md` (called SPEC.md below). Numbers in brackets such as (AC 4) are the spec's acceptance criteria 1 to 14.
 
 Build order follows the spec's "Model first" rule. Tasks 1 to 6 build the model (data, file checks, edit rules, undo), with automated tests that run in Node and need no browser. Tasks 7 onwards build the page on top of the model. Every task leaves the tool working: the page opens without errors and all earlier checks still pass.
 
@@ -121,7 +121,14 @@ Optional follow-ups:
 
 ## Task 5: Model edit rules for connections
 
-Status: In progress
+Status: Done. 392 of 392 tests pass (`tests/task5.test.js` and `tests/task5-tester.test.js`). The reviewer found no "Must fix" items; one "Should fix" item and the nits were fixed in one round and re-reviewed clean.
+
+- New model functions: `addConnection`, `setConnectionLabel`, `setConnectionTarget`, `reverseConnection`, `deleteConnection`, `createMissingTarget`, `connectionLabels`, `findConnection`. Options are `{ createTarget: true }`; `info.connection` and `info.previous` are refs; `info.created` and `info.settled` are set only when a node was created.
+- The "target-not-found" error offers "create a new node" only when `canCreate` is true.
+- Noted for later tasks, allowed by the spec:
+  - Adding a connection to "cat" with creation on, when "Cat" is a missing target, creates a separate "cat", which leaves "Cat" remove-only. The Task 17 panel could point this out.
+  - A label made only of invisible characters (such as a zero-width space) counts as a real label.
+  - A label containing a lone surrogate is accepted, and it round-trips.
 
 - **User can:** nothing new in the page yet.
 - **Spec:** Connection rules; Editing table rows "Add a connection", "Create while connecting", "Edit a connection", "Delete a connection"; "Checks when a file opens", row 2 ("Create node" or "Remove connection").
@@ -213,6 +220,7 @@ Status: Not started
 - **Checks:**
   - A file with a missing target opens and lists the problem (AC 7).
   - When a target can't be created (`canCreate: false`), only "Remove connection" is offered.
+  - "Create node" calls `createMissingTarget`, and "Remove connection" calls `deleteConnection`.
   - While a problem is listed, both Download and Ctrl/Cmd+S are refused with a message (AC 7).
   - After every problem is settled, Download works (AC 7).
   - Settling a problem can be undone, which blocks saving again (see decision D6).
@@ -311,6 +319,7 @@ Status: Not started
   - A self-loop can be added and is drawn.
   - Typing a new target name creates the node and the connection, and one undo removes both.
   - Changing a label, reversing direction and changing the target all work, and each can be undone.
+  - A connection the panel is holding is a `{ from, to, label }` ref. After a rename, map it through `info.oldName`, and after undo or redo check it with `findConnection`.
   - Deleting a connection removes only that connection.
   - A label containing `<script>` shows as text (AC 12, label part).
 - **UX design:** Yes. **Very small:** No.

@@ -167,7 +167,7 @@ Every edit is made on the graph or in the side panel, and every edit can be undo
 | Edit a description | Edit the text in the panel | Applied when the field loses focus |
 | Add a connection | Drag from a node's edge handle to another node, or "+ Add connection" in the panel | Offers an optional label, suggesting those already used in the file; it can be left blank |
 | Create while connecting | Type a new name as the connection's target | Creates the node and the connection as one step |
-| Edit a connection | Select it | Its label can be added, changed or cleared, and its direction or target changed. Reversing or retargeting a connection to a new source places it last in that node's connections |
+| Edit a connection | Select it | Its label can be added, changed or cleared, and its direction or target changed. Reversing a connection places it last in its new source's connections; changing its label or target keeps its place |
 | Delete a connection | Select it and press Delete | Removes that connection only |
 | Delete a node | Select it and press Delete | Removes the node and every connection to or from it, stating how many went |
 | Undo and redo | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z | Covers all edits since the file opened |
