@@ -1,0 +1,27 @@
+{
+  "nodes": [
+    {
+      "name": "Living thing",
+      "description": "Anything that is or was alive.",
+      "connections": []
+    },
+    {
+      "name": "Animal",
+      "description": "A living thing that eats and moves.",
+      "connections": [{ "to": "Living thing", "label": "is a" }]
+    },
+    {
+      "name": "Dog",
+      "description": "A domesticated animal.",
+      "connections": [{ "to": "Animal", "label": "is a" }]
+    },
+    {
+      "name": "Person",
+      "description": "A human being.",
+      "connections": [
+        { "to": "Animal", "label": "is a" },
+        { "to": "Dog", "label": "owns" }
+      ]
+    }
+  ]
+}

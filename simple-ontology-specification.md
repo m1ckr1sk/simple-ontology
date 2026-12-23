@@ -65,7 +65,7 @@ A node holds three things only: a name, a description and its outgoing connectio
 - A connection runs from the node that stores it to the node named in `to`. Incoming connections are worked out, never stored.
 - Two nodes may have several connections if the labels differ. An exact repeat (same source, target and label) is rejected.
 - Loops are allowed, including a node connected to itself, such as Person "knows" Person.
-- A blank label is saved by leaving out `label`; a file with `"label": ""` is read as having no label. `to` must match a node's name exactly, including case and spaces.
+- A blank label is saved by leaving out `label`; a file with `"label": ""` is read as having no label. Spaces at the start and end of a label are removed when it is read or entered, so a label of only spaces is blank. `to` must match a node's name exactly, including case and spaces.
 
 **Checks when a file opens**
 
@@ -154,7 +154,7 @@ Files are opened by upload and saved by download, in the same way in every brows
 - The file name can be changed in the toolbar before downloading.
 - A download is a new copy; the uploaded original is not changed. The browser may add a number to the name, such as `animals (1).json`, if one already exists.
 - The toolbar shows whether there are edits since the last upload or download. Uploading another file, starting a new one or closing the page with such edits asks first. A file opens as unsaved if the open-time checks changed it (repeats removed or unknown fields dropped). Undoing back to the last uploaded or downloaded state clears the unsaved mark.
-- Files are written as UTF-8 with two-space indentation. Node and connection order is kept and new items go last, so versions are easy to compare. Keys are written in the order `name`, `description`, `connections`, and `to`, `label`; lines end with LF; the file ends with one newline.
+- Files are written as UTF-8 with two-space indentation. Node and connection order is kept and new items go last, so versions are easy to compare. Keys are written in the order `name`, `description`, `connections`, and `to`, `label`; lines end with LF; the file ends with one newline. Each connection is written on one line. An empty list is written `[]`; a single connection stays on the same line as `connections`; two or more are each written on their own line.
 
 ## Technical design
 

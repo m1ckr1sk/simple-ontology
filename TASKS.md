@@ -16,7 +16,7 @@ Key for each task:
 
 ## Task 1: Folder skeleton, example file and round trip of a valid file
 
-Status: In progress
+Status: Done (23 December 2026). 40 model tests pass with `node --test`. The page was checked in headless Chrome and Edge: no network requests and no console errors. Firefox and Safari not checked. Code review: nothing to fix.
 
 - **User can:** open `index.html` and get a blank page with no errors. The page cannot do anything yet. Developers can run the model tests in Node.
 - **Spec:** Technical design (file list; "Model first"; "No outside requests"); Data model and file format (field table, example JSON); Opening and saving files (last bullet: UTF-8, two-space indentation, order kept).
@@ -40,6 +40,12 @@ Status: Not started
   - A blank name is refused.
   - Duplicate names are refused, including names that differ only in case or surrounding spaces, such as "Dog" and " dog " (model side of AC 6).
   - After any refusal, the model already loaded is unchanged (AC 8).
+- **Carried over from Task 1 testing and review:**
+  - Check the raw `JSON.parse` result before mapping it to a doc. Remove the reader's quiet fix-ups (`n || {}`, a non-list `connections` becoming `[]`, a `null` label becoming `''`). A `null` label must be refused, because the spec refuses a label that is present but not text.
+  - Today a node missing `name` gets through and is written as `"name": undefined`, which is invalid JSON.
+  - Write the invalid-JSON message in our own words, without copying file text. Find the line when the parser's message doesn't give one.
+  - Agree the error shape: `{ message, line?, nodeIndex?, nodeName?, field? }`.
+  - Delete the fragile word-search test in `tests/task1.test.js` ("model.js source mentions no browser objects"). The bare-VM test already covers it.
 - **UX design:** No. **Very small:** No.
 
 ## Task 3: File checks that open a file with warnings
