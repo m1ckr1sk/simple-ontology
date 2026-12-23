@@ -14,7 +14,7 @@ const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
 const model = require(path.join(ROOT, 'model.js'));
-const { parseOntology, serializeOntology, nameKey, nameToRef, refToName, isEncodableName } = model;
+const { parseOntology, serializeOntology, nameKey, nameToRef, refToName, isEncodableName, findMissingTargets } = model;
 const { CONTEXT, CONTEXT_LINES, ref, withContext, asFile, ctxText } = require('./helpers.js');
 
 const ANIMALS = fs.readFileSync(path.join(ROOT, 'animals.json'), 'utf8');
@@ -289,7 +289,8 @@ test('T2b: an unencodable name never appears in a later message or nodeName', ()
 function warningsOf(text) {
   const r = accepted(text);
   for (const w of r.warnings) {
-    assert.deepStrictEqual(Object.keys(w), ['code', 'message', 'count']);
+    assert.deepStrictEqual(Object.keys(w),
+      w.code === 'unknown-fields' ? ['code', 'message', 'count', 'fields'] : ['code', 'message', 'count']);
     assert.strictEqual(typeof w.message, 'string');
     assert.ok(Number.isInteger(w.count) && w.count > 0);
   }
@@ -417,6 +418,10 @@ test('T2b: a reference to a name with no node passes through (Task 3 lists it)',
   const r = warningsOf(JSON.stringify(asFile([node('Dog', { connections: [{ to: 'Nowhere' }, { to: '' }] })])));
   assert.deepStrictEqual(r.doc.nodes[0].connections, [{ to: 'Nowhere', label: '' }, { to: '', label: '' }]);
   assert.deepStrictEqual(r.warnings, []);
+  assert.deepStrictEqual(findMissingTargets(r.doc), [
+    { nodeIndex: 0, nodeName: 'Dog', connectionIndex: 0, to: 'Nowhere', label: '', canCreate: true },
+    { nodeIndex: 0, nodeName: 'Dog', connectionIndex: 1, to: '', label: '', canCreate: false }
+  ]);
 });
 
 test('T2b: warnings come in the fixed order, one per kind; no file text in them', () => {
@@ -430,7 +435,7 @@ test('T2b: warnings come in the fixed order, one per kind; no file text in them'
   });
   const r = warningsOf(text);
   assert.deepStrictEqual(r.warnings.map((w) => [w.code, w.count]),
-    [['context-replaced', 1], ['id-rewritten', 2], ['reference-rewritten', 2]]);
+    [['context-replaced', 1], ['id-rewritten', 2], ['reference-rewritten', 2], ['labels-trimmed', 1]]);
   assert.strictEqual(r.changed, true);
   for (const w of r.warnings) assert.ok(!w.message.includes(SECRET), w.message);
   // Saving gives the standard file, which then opens with no warnings.
@@ -441,9 +446,13 @@ test('T2b: warnings come in the fixed order, one per kind; no file text in them'
   assert.strictEqual(serializeOntology(again.doc), out);
 });
 
-test('T2b: label trimming alone sets changed with no warning yet (Task 3 adds it)', () => {
+test('T2b/T3: label trimming alone sets changed with a labels-trimmed warning', () => {
   const r = warningsOf(JSON.stringify(asFile([node('Dog', { connections: [{ to: 'Dog', label: ' is a ' }] })])));
-  assert.deepStrictEqual(r.warnings, []);
+  assert.deepStrictEqual(r.warnings, [{
+    code: 'labels-trimmed',
+    message: '1 label had spaces at the start or end, which have been removed.',
+    count: 1
+  }]);
   assert.strictEqual(r.changed, true);
 });
 

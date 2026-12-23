@@ -426,10 +426,10 @@ test('T2: a label present but not text, including null, is refused', () => {
 });
 
 test('T2: a missing label, "" and a spaces-only label all mean no label', () => {
-  const r = accepted(file([node('Dog', { connections: [{ to: 'Dog' }, { to: 'Dog', label: '' }, { to: 'Dog', label: '  \t ' }] })]));
+  const r = accepted(file([node('Dog', { connections: [{ to: 'Dog' }, { to: 'Cat', label: '' }, { to: 'Fox', label: '  \t ' }] }), node('Cat'), node('Fox')]));
   assert.deepStrictEqual(r.doc.nodes[0].connections.map((c) => c.label), ['', '', '']);
   assert.strictEqual(r.changed, true);
-  const r2 = accepted(file([node('Dog', { connections: [{ to: 'Dog' }, { to: 'Dog', label: '' }] })]));
+  const r2 = accepted(file([node('Dog', { connections: [{ to: 'Dog' }, { to: 'Cat', label: '' }] }), node('Cat')]));
   assert.strictEqual(r2.changed, false);
   const r3 = accepted(file([node('Dog', { connections: [{ to: 'Dog', label: ' is a ' }] })]));
   assert.strictEqual(r3.doc.nodes[0].connections[0].label, 'is a');

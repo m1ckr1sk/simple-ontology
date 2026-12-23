@@ -99,6 +99,19 @@ function randomDocs() {
       }))
     });
   }
+  // Exact repeats (same source, target and label) are removed on read, so
+  // drop them here, after generating, so the random sequence is unchanged.
+  for (const doc of docs) {
+    for (const n of doc.nodes) {
+      const seen = new Set();
+      n.connections = n.connections.filter((c) => {
+        const key = JSON.stringify([c.to, c.label]);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    }
+  }
   return docs;
 }
 

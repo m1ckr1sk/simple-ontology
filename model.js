@@ -238,10 +238,16 @@
 
   /* ----------------------------------------------------------- errors */
 
+  // Text from a file, made safe to put in a message: bidi control characters
+  // (which could reorder the message on screen) removed, then cut to
+  // NAME_SHOWN_MAX code points with "\u2026" added when longer.
+  function cutText(s) {
+    var chars = Array.from(String(s).replace(/[\u202A-\u202E\u2066-\u2069]/g, ''));
+    return chars.length > NAME_SHOWN_MAX ? chars.slice(0, NAME_SHOWN_MAX).join('') + '\u2026' : chars.join('');
+  }
+
   function shownName(name) {
-    var chars = Array.from(name);
-    var s = chars.length > NAME_SHOWN_MAX ? chars.slice(0, NAME_SHOWN_MAX).join('') + '\u2026' : name;
-    return ' ("' + s + '")';
+    return ' ("' + cutText(name) + '")';
   }
 
   function hasUsableName(node) {
@@ -385,30 +391,77 @@
 
   /* ------------------------------------------------------- build pass */
 
+  var TOP_KEYS = new Set(['@context', 'nodes']);
+  var NODE_KEYS = new Set(['@id', 'name', 'description', 'connections']);
+  var CONN_KEYS = new Set(['to', 'label']);
+  var UNKNOWN_SHOWN_MAX = 5;
+  var LEVEL_SHOWN = new Map([['top', 'at the top level'], ['node', 'on nodes'], ['connection', 'on connections']]);
+
+  // Records each key of obj not in known as { level, name }, once per level
+  // and name, keeping the first-seen order. Never looks inside the values.
+  // unknown: Map from level + '\u0000' + name to the field.
+  function collectUnknown(obj, known, level, unknown) {
+    Object.keys(obj).forEach(function (k) {
+      var id = level + '\u0000' + k;
+      if (!known.has(k) && !unknown.has(id)) unknown.set(id, { level: level, name: k });
+    });
+  }
+
+  function unknownFieldsWarning(unknown) {
+    var fields = Array.from(unknown.values());
+    var n = fields.length;
+    var shown = fields.slice(0, UNKNOWN_SHOWN_MAX).map(function (u) {
+      return JSON.stringify(cutText(u.name)) + ' ' + LEVEL_SHOWN.get(u.level);
+    });
+    var list = shown.join(', ');
+    if (n > UNKNOWN_SHOWN_MAX) list += ', and ' + (n - UNKNOWN_SHOWN_MAX) + ' more';
+    return {
+      code: 'unknown-fields',
+      message: n === 1
+        ? 'This file has 1 field this tool does not use: ' + list + '. Saving will remove it.'
+        : 'This file has ' + n + ' fields this tool does not use: ' + list + '. Saving will remove them.',
+      count: n,
+      fields: fields
+    };
+  }
+
   // Copies checked data into a doc. Names are kept exactly; each `to` is
-  // decoded to the name it refers to. Never refuses.
-  // Warnings: one per kind, { code, message, count }, in a fixed order.
+  // decoded to the name it refers to; labels are trimmed; exact repeats
+  // (same source, target and trimmed label) are dropped, keeping the first.
+  // Never refuses. Warnings: one per kind, { code, message, count }, plus
+  // `fields` ([{ level, name }], level 'top', 'node' or 'connection') for
+  // unknown-fields, in a fixed order. changed is true exactly
+  // when there is a warning. Missing targets are not warnings: see
+  // findMissingTargets.
   function buildDoc(data) {
-    var changed = false;
     var warnings = [];
     var idsRewritten = 0;
     var refsRewritten = 0;
+    var labelsTrimmed = 0;
+    var repeatsRemoved = 0;
+    var unknown = new Map(); // level + '\u0000' + name -> { level, name }, in first-seen order
+
+    collectUnknown(data, TOP_KEYS, 'top', unknown);
     var nodes = data.nodes.map(function (n) {
+      collectUnknown(n, NODE_KEYS, 'node', unknown);
       if (!has(n, '@id') || n['@id'] !== nameToRef(n.name)) idsRewritten++;
-      return {
-        name: n.name,
-        description: n.description,
-        connections: n.connections.map(function (c) {
-          var to = refToName(c.to);
-          if (nameToRef(to) !== c.to) refsRewritten++;
-          var label = '';
-          if (has(c, 'label')) {
-            label = cleanLabel(c.label);
-            if (label !== c.label) changed = true;
-          }
-          return { to: to, label: label };
-        })
-      };
+      var seen = new Set();
+      var connections = [];
+      n.connections.forEach(function (c) {
+        collectUnknown(c, CONN_KEYS, 'connection', unknown);
+        var to = refToName(c.to);
+        var label = has(c, 'label') ? cleanLabel(c.label) : '';
+        var key = JSON.stringify([to, label]);
+        if (seen.has(key)) {
+          repeatsRemoved++;
+          return;
+        }
+        seen.add(key);
+        if (nameToRef(to) !== c.to) refsRewritten++;
+        if (has(c, 'label') && label !== c.label) labelsTrimmed++;
+        connections.push({ to: to, label: label });
+      });
+      return { name: n.name, description: n.description, connections: connections };
     });
 
     if (!sameJson(data['@context'], STANDARD_CONTEXT)) {
@@ -418,7 +471,6 @@
           ' and saving will replace the context with the standard one.',
         count: 1
       });
-      changed = true;
     }
     if (idsRewritten > 0) {
       warnings.push({
@@ -428,7 +480,6 @@
           : idsRewritten + ' nodes have an "@id" that is missing or does not match their name. The tool uses the names, and saving will rewrite each "@id".',
         count: idsRewritten
       });
-      changed = true;
     }
     if (refsRewritten > 0) {
       warnings.push({
@@ -440,9 +491,68 @@
           (refsRewritten === 1 ? 'it.' : 'them.'),
         count: refsRewritten
       });
-      changed = true;
     }
-    return { doc: { nodes: nodes }, warnings: warnings, changed: changed };
+    if (labelsTrimmed > 0) {
+      warnings.push({
+        code: 'labels-trimmed',
+        message: labelsTrimmed === 1
+          ? '1 label had spaces at the start or end, which have been removed.'
+          : labelsTrimmed + ' labels had spaces at the start or end, which have been removed.',
+        count: labelsTrimmed
+      });
+    }
+    if (repeatsRemoved > 0) {
+      warnings.push({
+        code: 'repeats-removed',
+        message: repeatsRemoved === 1
+          ? '1 connection was an exact repeat of another (same nodes and label), so only one copy was kept.'
+          : repeatsRemoved + ' connections were exact repeats of others (same nodes and label), so only one copy of each was kept.',
+        count: repeatsRemoved
+      });
+    }
+    if (unknown.size > 0) warnings.push(unknownFieldsWarning(unknown));
+    return { doc: { nodes: nodes }, warnings: warnings, changed: warnings.length > 0 };
+  }
+
+  /* ---------------------------------------------------- missing targets */
+
+  /*
+   * findMissingTargets(doc) -> [{ nodeIndex, nodeName, connectionIndex, to,
+   *                               label, canCreate }]
+   * Every connection whose `to` is not exactly the name of a node, in node
+   * order then connection order. canCreate is false when a node with that
+   * name could not be added: a blank name (such as from "#" or "#%20"), a
+   * name that clashes with an existing node ignoring case, spaces and NFC
+   * form, or one that cannot be encoded. Never throws; linear time.
+   */
+  function findMissingTargets(doc) {
+    var names = new Set();
+    var keys = new Set();
+    doc.nodes.forEach(function (n) {
+      names.add(n.name);
+      keys.add(nameKey(n.name));
+    });
+    var missing = [];
+    doc.nodes.forEach(function (n, i) {
+      n.connections.forEach(function (c, j) {
+        if (names.has(c.to)) return;
+        var key = isEncodableName(c.to) ? nameKey(c.to) : '';
+        missing.push({
+          nodeIndex: i,
+          nodeName: n.name,
+          connectionIndex: j,
+          to: c.to,
+          label: c.label,
+          canCreate: key !== '' && !keys.has(key)
+        });
+      });
+    });
+    return missing;
+  }
+
+  // Saving waits until every connection to a missing node is settled.
+  function canSave(doc) {
+    return findMissingTargets(doc).length === 0;
   }
 
   /* ---------------------------------------------------- parseOntology */
@@ -527,6 +637,8 @@
   var api = {
     parseOntology: parseOntology,
     serializeOntology: serializeOntology,
+    findMissingTargets: findMissingTargets,
+    canSave: canSave,
     nameKey: nameKey,
     cleanLabel: cleanLabel,
     nameToRef: nameToRef,

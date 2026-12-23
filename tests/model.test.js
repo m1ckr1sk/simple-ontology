@@ -438,23 +438,28 @@ test('T2: after a refusal, a doc already loaded is unchanged (AC 8, model side)'
 
 // ---------------------------------------------------------------- Task 2: build pass
 
-test('T2: labels are trimmed on read and changed is set; names and to are not trimmed', () => {
+test('T2/T3: labels are trimmed on read with a labels-trimmed warning; names and to are not trimmed', () => {
   const r = parseOntology(fileWith([
     ok(' Dog ', { connections: [{ to: ' Dog ', label: '  is a ' }, { to: 'Cat ', label: '   ' }] }),
     ok('Cat ')
   ]));
   assert.strictEqual(r.ok, true, r.ok ? '' : r.error.message);
   assert.strictEqual(r.changed, true);
-  assert.deepStrictEqual(r.warnings, []);
+  assert.deepStrictEqual(r.warnings, [{
+    code: 'labels-trimmed',
+    message: '2 labels had spaces at the start or end, which have been removed.',
+    count: 2
+  }]);
   assert.deepStrictEqual(r.doc.nodes[0], {
     name: ' Dog ', description: '', connections: [{ to: ' Dog ', label: 'is a' }, { to: 'Cat ', label: '' }]
   });
 });
 
 test('T2: "label": "" and a missing label are not a change', () => {
-  const r = parseOntology(fileWith([ok('A', { connections: [{ to: 'A', label: '' }, { to: 'A' }, { to: 'A', label: 'x' }] })]));
+  const r = parseOntology(fileWith([ok('A', { connections: [{ to: 'A', label: '' }, { to: 'B' }, { to: 'A', label: 'x' }] }), ok('B')]));
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.changed, false);
+  assert.deepStrictEqual(r.warnings, []);
 });
 
 test('T2: the doc holds only data-model fields', () => {

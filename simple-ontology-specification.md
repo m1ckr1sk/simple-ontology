@@ -106,7 +106,7 @@ A node holds three things only: a name, a description and its outgoing connectio
 | An `@context` that differs from the standard one (spacing and key order do not count) | Opens the file, warns that the tool reads fields by their names only, and that saving will replace the context with the standard one |
 | A node `@id` that is missing or does not match the node's name | Opens the file, using the name; warns that saving will rewrite the `@id` |
 | A `to` that decodes correctly but is not encoded the standard way, such as `#Living thing` | Opens the file and rewrites the reference the standard way when saving |
-| A connection to a node that does not exist | Opens the file and lists each one, offering "Create node" or "Remove connection"; saving waits until all are settled. Settling a problem is an edit and can be undone; undoing it lists the problem again and blocks saving |
+| A connection to a node that does not exist | Opens the file and lists each one, offering "Create node" or "Remove connection"; saving waits until all are settled. If the target's name can't be used for a new node, only "Remove connection" is offered. Settling a problem is an edit and can be undone; undoing it lists the problem again and blocks saving |
 | An exact repeat of a connection | Opens the file, keeps one copy and says so |
 | Fields not in this format, including JSON-LD keywords other than `@context` and a node's `@id`, such as `@type` | Opens the file, names the fields and warns that saving will remove them |
 

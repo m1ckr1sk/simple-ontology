@@ -73,7 +73,7 @@ Status: Done (23 December 2026). 175 of 175 tests pass with `node --test`. jsonl
 
 ## Task 3: File checks that open a file with warnings
 
-Status: In progress
+Status: Done (23 December 2026). 234 of 234 tests pass with `node --test`. Fix round 1: unknown fields from different levels could merge into one entry; they are now listed as `{ level, name }`. Code review: nothing to fix.
 
 - **User can:** nothing new in the page yet. The model opens imperfect files and reports what it found.
 - **Spec:** "Checks when a file opens", rows 2, 3 and 4; Connection rules (exact repeats; loops allowed).
@@ -92,7 +92,7 @@ Status: In progress
 
 ## Task 4: Model edit rules for nodes
 
-Status: Not started
+Status: In progress
 
 - **User can:** nothing new in the page yet.
 - **Spec:** Editing table rows "Add a node", "Rename a node", "Edit a description", "Delete a node"; paragraph after the table ("An invalid name ... changes nothing"); Opening and saving files (new items go last).
@@ -122,6 +122,11 @@ Status: Not started
   - A connection's label can be added, changed and cleared, and its target and direction can be changed. All of these respect the repeat rule.
   - Deleting a connection removes only that connection.
   - Settling a missing target works both ways: "Create node" adds a node with that name, and "Remove connection" deletes the connection. Once every problem is settled, saving is unblocked (model half of AC 7).
+  - "Create node" is refused when `findMissingTargets` gives `canCreate: false` (a blank target, or one that clashes with an existing node's name). Only "Remove connection" works then.
+  - Edits identify a connection by `{ from, to, label }`, not by index, so a held reference stays valid across undo and redo.
+  - "Create node" uses the exact `to` text, without trimming, so the connection is settled. Test a target with surrounding spaces, such as `" Cat "`.
+  - Creating one missing target can make others with the same `nameKey` (such as `"Cat"` and `"cat"`) uncreatable. `findMissingTargets` is worked out again after each edit, so those then show `canCreate: false`.
+  - Save code must check `canSave` before calling `serializeOntology`, which throws if a `to` can't be encoded.
 - **UX design:** No. **Very small:** No.
 
 ## Task 6: Undo, redo and the unsaved flag in the model
@@ -194,6 +199,7 @@ Status: Not started
 - **Spec:** "Checks when a file opens", row 2.
 - **Checks:**
   - A file with a missing target opens and lists the problem (AC 7).
+  - When a target can't be created (`canCreate: false`), only "Remove connection" is offered.
   - While a problem is listed, both Download and Ctrl/Cmd+S are refused with a message (AC 7).
   - After every problem is settled, Download works (AC 7).
   - Settling a problem can be undone, which blocks saving again (see decision D6).

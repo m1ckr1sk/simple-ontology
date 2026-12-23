@@ -326,7 +326,7 @@ test('tester: a file with @context but no "nodes" (including one using "@graph")
   }
 });
 
-test('tester: JSON-LD keywords in odd places do not crash and are absent from the saved file (Task 3 will warn)', () => {
+test('tester: JSON-LD keywords in odd places do not crash, are named in a warning and are absent from the saved file', () => {
   const text = JSON.stringify({
     '@context': CONTEXT,
     '@id': 'https://example.org/onto',
@@ -352,7 +352,14 @@ test('tester: JSON-LD keywords in odd places do not crash and are absent from th
     const count = out.split(word).length - 1;
     assert.strictEqual(count, word === '@type' || word === '@graph' ? 1 : 0, word);
   }
-  // Recorded for the report, not asserted: today this opens with no warning and changed=false.
+  // Task 3: the keywords are named in one unknown-fields warning.
+  assert.strictEqual(r.changed, true);
+  assert.deepStrictEqual(r.warnings.map((w) => w.code), ['unknown-fields']);
+  const w = r.warnings[0];
+  assert.strictEqual(w.count, 10);
+  assert.strictEqual(new Set(w.fields.map((f) => f.level + '\u0000' + f.name)).size, 10);
+  assert.strictEqual(w.fields.length, 10);
+  assert.ok(w.message.endsWith('and 5 more. Saving will remove them.'), w.message);
 });
 
 /* --------------------------------------------------- AC 3: output keys only */
