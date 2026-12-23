@@ -1,4 +1,218 @@
 /* style.css - appearance of the ontology graph editor. */
+
+:root {
+  color-scheme: light;
+  --text: #1f2328;
+  --text-secondary: #57606a;
+  --border: #d0d7de;
+  --button-border: #6e7781;
+  --hover: #eaeef2;
+  --panel-bg: #f6f8fa;
+  --focus: #0b57d0;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 body {
+  margin: 0;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--text);
+  background: #fff;
+}
+
+/* Hidden on screen but still read by screen readers. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- buttons */
+
+button {
+  font: inherit;
+  font-size: 1rem;
+  color: var(--text);
+  background: #fff;
+  border: 1px solid var(--button-border);
+  border-radius: 4px;
+  padding: 0.5rem 1rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--hover);
+}
+
+/* ---------------------------------------------------------------- header */
+
+#toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+#file-status {
+  margin-left: auto;
+  min-width: 0;
+  max-width: 100%;
+  text-align: right;
+  font-weight: normal;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------------------------------------------------------------- messages */
+
+/* The only live region on the page. Zero height until the first message;
+   from then on app.js adds .has-message, which keeps one line's space
+   reserved even while the text is briefly cleared to re-announce it. */
+#messages {
+  height: 0;
+  overflow: hidden;
+}
+
+#messages.has-message {
+  height: auto;
+  min-height: calc(1.5em + 1rem + 1px);
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+/* ---------------------------------------------------------------- workspace */
+
+#graph-area {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  background: #fff;
+}
+
+#graph {
+  grid-row: 1;
+  grid-column: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+/* Sits over the graph; clicks pass through to the graph below. */
+#graph-empty {
+  grid-row: 1;
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  position: relative;
+  z-index: 1; /* above the graph library's canvases */
+  pointer-events: none;
+  font-size: 1.125rem;
+}
+
+#graph-empty[hidden] {
+  display: none;
+}
+
+#graph-empty p {
+  margin: 0;
+}
+
+#status-line {
+  grid-row: 2;
+  grid-column: 1;
+  margin: 0;
+  padding: 0.25rem 1rem 0.5rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#panel {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 0.5rem 1rem 1rem;
+  background: var(--panel-bg);
+}
+
+#panel h2 {
+  font-size: 1.25rem;
+  margin: 0.5rem 0;
+}
+
+#panel-empty {
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+/* Wide screens: the page fills the window exactly and does not scroll. */
+@media (min-width: 48rem) {
+  body {
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  #toolbar,
+  #messages {
+    flex: none;
+  }
+
+  #workspace {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
+
+  #panel {
+    border-left: 1px solid var(--border);
+  }
+}
+
+/* Narrow screens: header, messages, graph and panel stack; the page scrolls. */
+@media (max-width: 47.999rem) {
+  #graph-area {
+    height: max(20rem, 60vh);
+  }
+
+  #panel {
+    border-top: 1px solid var(--border);
+  }
 }

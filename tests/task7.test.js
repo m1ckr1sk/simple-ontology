@@ -1,0 +1,170 @@
+'use strict';
+
+// Task 7 tests: page helpers in app.js (run in Node) and static checks on
+// index.html. Run from the repo root with: node --test
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ROOT = path.join(__dirname, '..');
+const APP_PATH = path.join(ROOT, 'app.js');
+const MODEL_PATH = path.join(ROOT, 'model.js');
+const app = require(APP_PATH);
+const { parseOntology } = require(MODEL_PATH);
+
+const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const APP_SRC = fs.readFileSync(APP_PATH, 'utf8');
+
+function node(name, connections) {
+  return { name, description: '', connections: connections || [] };
+}
+
+// ---------------------------------------------------------------- loading
+
+test('T7: app.js loads in Node and exports the helpers', () => {
+  assert.strictEqual(typeof app.statusText, 'function');
+  assert.strictEqual(typeof app.countConnections, 'function');
+});
+
+test('T7: app.js runs in a bare context with no document, after model.js', () => {
+  const ctx = vm.createContext({ Intl });
+  vm.runInContext(fs.readFileSync(MODEL_PATH, 'utf8'), ctx);
+  assert.ok(ctx.OntologyModel);
+  const before = Object.keys(ctx).sort();
+  vm.runInContext(APP_SRC, ctx);
+  assert.deepStrictEqual(Object.keys(ctx).sort(), before, 'app.js added globals');
+});
+
+test('T7: app.js runs in a bare context with no document and no model', () => {
+  const ctx = vm.createContext({ Intl });
+  assert.doesNotThrow(() => vm.runInContext(APP_SRC, ctx));
+});
+
+// ---------------------------------------------------------------- statusText
+
+test('T7: statusText for an empty ontology', () => {
+  assert.strictEqual(app.statusText({ nodes: [] }), '0 nodes, 0 connections');
+});
+
+test('T7: statusText uses the singular at exactly 1', () => {
+  assert.strictEqual(app.statusText({ nodes: [node('A')] }), '1 node, 0 connections');
+  assert.strictEqual(app.statusText({ nodes: [node('A', [{ to: 'A', label: 'knows' }])] }),
+    '1 node, 1 connection');
+});
+
+test('T7: statusText for two nodes and two connections', () => {
+  const doc = { nodes: [node('A', [{ to: 'B', label: '' }]), node('B', [{ to: 'A', label: 'x' }])] };
+  assert.strictEqual(app.statusText(doc), '2 nodes, 2 connections');
+});
+
+test('T7: statusText for animals.json', () => {
+  const r = parseOntology(fs.readFileSync(path.join(ROOT, 'animals.json'), 'utf8'));
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(app.statusText(r.doc), '4 nodes, 4 connections');
+});
+
+test('T7: statusText groups thousands', () => {
+  const nodes = [];
+  for (let i = 0; i < 500; i++) {
+    nodes.push(node('N' + i, [{ to: 'N' + ((i + 1) % 500), label: '' }, { to: 'N' + i, label: 'self' }]));
+  }
+  assert.strictEqual(app.statusText({ nodes }), '500 nodes, 1,000 connections');
+});
+
+// ---------------------------------------------------------------- countConnections
+
+test('T7: countConnections counts self-loops once and connections to missing nodes', () => {
+  assert.strictEqual(app.countConnections({ nodes: [] }), 0);
+  assert.strictEqual(app.countConnections({ nodes: [node('A', [{ to: 'A', label: '' }])] }), 1);
+  const doc = { nodes: [node('A', [{ to: 'Missing', label: '' }, { to: 'A', label: 'x' }]), node('B')] };
+  assert.strictEqual(app.countConnections(doc), 2);
+});
+
+// ---------------------------------------------------------------- index.html
+
+function headerHtml() {
+  const m = HTML.match(/<header\b[\s\S]*?<\/header>/i);
+  assert.ok(m, 'no header');
+  return m[0];
+}
+
+// Update in Task 8: Upload and Download add buttons to the header.
+test('T7: the header has exactly one button, New', () => {
+  const buttons = [...headerHtml().matchAll(/<button\b[^>]*>/gi)].map(m => m[0]);
+  assert.strictEqual(buttons.length, 1, buttons.join('\n'));
+  assert.match(buttons[0], /\bid="btn-new"/);
+  assert.match(buttons[0], /\btype="button"/);
+  // Update in Task 8: more buttons arrive with Upload and Download.
+  assert.strictEqual([...HTML.matchAll(/<button\b/gi)].length, 1, 'only one button on the page');
+});
+
+test('T7: the page has the required ids', () => {
+  for (const id of ['btn-new', 'file-name', 'messages', 'graph', 'status-line', 'panel', 'workspace', 'graph-area']) {
+    assert.match(HTML, new RegExp('\\bid="' + id + '"'), id + ' missing');
+  }
+});
+
+function tagWithId(id) {
+  const m = HTML.match(new RegExp('<[a-z0-9]+\\b[^>]*\\bid="' + id + '"[^>]*>', 'i'));
+  assert.ok(m, id + ' missing');
+  return m[0];
+}
+
+test('T7: the message line is the only live region', () => {
+  assert.match(tagWithId('messages'), /\brole="status"/);
+  assert.doesNotMatch(tagWithId('status-line'), /aria-live|role=/);
+  assert.strictEqual([...HTML.matchAll(/\baria-live=/gi)].length, 1);
+  assert.strictEqual([...HTML.matchAll(/\brole="status"/gi)].length, 1);
+});
+
+test('T7: no toolbar role and the file name is plain text', () => {
+  assert.doesNotMatch(HTML, /role="toolbar"/i);
+  assert.match(tagWithId('file-name'), /^<span\b/i);
+  // Update in Task 8/9: the hidden file input for Upload and the editable
+  // file name add <input> elements.
+  assert.doesNotMatch(HTML, /<input\b/i);
+});
+
+test('T7: scripts are classic and deferred, model.js before app.js', () => {
+  const scripts = [...HTML.matchAll(/<script\b[^>]*>/gi)].map(m => m[0]);
+  assert.strictEqual(scripts.length, 2, scripts.join('\n'));
+  for (const s of scripts) {
+    assert.doesNotMatch(s, /type=/i, s);
+    assert.match(s, /\bdefer\b/, s);
+  }
+  assert.match(scripts[0], /src="model\.js"/);
+  assert.match(scripts[1], /src="app\.js"/);
+});
+
+// The element with this id and its text content (tags removed, spaces collapsed).
+function elementWithId(id) {
+  const m = HTML.match(new RegExp('<([a-z0-9]+)\\b([^>]*\\bid="' + id + '"[^>]*)>([\\s\\S]*?)</\\1>', 'i'));
+  assert.ok(m, id + ' missing');
+  return { tag: m[1].toLowerCase(), attrs: m[2], text: m[3].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim() };
+}
+
+test('T7: the page title and wording', () => {
+  const title = HTML.match(/<title>([\s\S]*?)<\/title>/i);
+  assert.ok(title, 'no title');
+  assert.strictEqual(title[1].trim(), 'ontology.json \u2013 Ontology graph editor');
+  const h1 = HTML.match(/<h1\b([^>]*)>([\s\S]*?)<\/h1>/i);
+  assert.ok(h1, 'no h1');
+  assert.match(h1[1], /\bclass="[^"]*\bvisually-hidden\b/);
+  assert.strictEqual(h1[2].trim(), 'Ontology graph editor');
+  const btn = elementWithId('btn-new');
+  assert.strictEqual(btn.text, 'New');
+  assert.match(btn.attrs, /\btitle="Start a new, empty ontology"/);
+  assert.strictEqual(elementWithId('panel-empty').text, 'Nothing selected.');
+  assert.strictEqual(elementWithId('graph-empty').text, 'No nodes yet');
+});
+
+test('T7: app.js never builds HTML from text', () => {
+  assert.doesNotMatch(APP_SRC, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+});
+
+test('T7: app.js does not use ES modules', () => {
+  assert.doesNotMatch(APP_SRC, /^\s*(import|export)\b/m);
+});

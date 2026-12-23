@@ -179,7 +179,16 @@ Status: Done. 504 of 504 tests pass (`tests/task6.test.js` and `tests/task6-test
 
 ## Task 7: Page shell with New
 
-Status: Not started
+Status: Done. 558 of 558 tests pass (`tests/task7.test.js` and `tests/task7-tester.test.js`). Checked in headless Chrome and Edge, both by `file://` and over http from a local server. The tester found no bugs. One fix round dealt with the review's Should fix items: the layout jumping when a message repeats, a message timer that could overwrite a later message (`clearMessage` added), and a forced 16px font size. The re-review found nothing more to fix.
+
+- All writes to `#messages` must go through `showMessage` or `clearMessage`.
+- Manual checks for the user:
+  - A screen reader (NVDA or Narrator with Edge, or VoiceOver with Safari) announces the New message on every press and never reads the status line by itself.
+  - In Firefox and Safari, opened both by double-click and from a server: no console errors, no page scroll at wide sizes, the layout stacks below 768px, and Tab reaches only New with a visible ring.
+  - At 200% zoom and on a real phone, the narrow layout appears.
+- Left for later tasks:
+  - Task 8 must update the "exactly one button" tests in `tests/task7.test.js` and `tests/task7-tester.test.js`.
+  - Task 9 must update the "no `<input>`" tests. It must also point the file-name tooltip at `#file-status` by id rather than `parentNode`, and change the tester's test "file-status tooltip carries the full file name" to match.
 
 - **User can:** open the page and see the main screen: the toolbar, the file name, an empty graph area, the side-panel area and the status line "0 nodes, 0 connections". Pressing New starts an empty ontology called `ontology.json`.
 - **Spec:** Display and layout (main-screen sketch); Opening and saving files, row "New".
@@ -191,6 +200,21 @@ Status: Not started
   - No network requests are made and no console errors appear.
   - The starting state follows decision D1.
 - **UX design:** Yes. **Very small:** No. The architect sets the page structure that later tasks build on.
+- **Decisions (user, Task 7):**
+  - The page must also work when `index.html` is opened by double-clicking it, so it uses classic scripts and no ES modules.
+  - Page helpers live in `app.js` and are tested in Node. The spec's `tests/` line now says "model and page-helper tests".
+- **Design:**
+  - `app.js` keeps one `state` object, holding `history` and `fileName`, and one `render()`.
+  - `openDoc(doc, fileName, unsaved)` is shared by New and Upload.
+  - The pure helpers `statusText` and `countConnections` are exported to Node.
+  - The page has a hidden `h1`, a header with the toolbar groups and the file name as plain text, and a message line (`role="status"`). `main` has two sections, Graph and Details.
+  - On narrow screens the panel sits below the graph.
+- **Growth plan for the wording** (from the ux-designer):
+  - The empty-graph message gains an Upload line in Task 8 and a "+ Node or double-click" line in Task 14.
+  - The panel text grows in Tasks 13 and 20.
+  - The file name becomes an input in Task 9, and " (unsaved)" is added after it in Task 16.
+  - The page title becomes `name (unsaved) – Ontology graph editor` in Task 16.
+- Recommended for Task 10: the status line counts every stored connection, including ones to missing nodes. Settle the wording in Task 10's UX design.
 
 ## Task 8: Upload a file and see it as a hierarchy
 

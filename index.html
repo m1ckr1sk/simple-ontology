@@ -3,12 +3,39 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ontology graph editor</title>
+  <title>ontology.json – Ontology graph editor</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
   <script src="model.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
+  <header id="toolbar">
+    <h1 class="visually-hidden">Ontology graph editor</h1>
+    <div class="toolbar-group" id="group-file">
+      <button type="button" id="btn-new" title="Start a new, empty ontology">New</button>
+    </div>
+    <div id="file-status">
+      <span class="visually-hidden">File: </span><span id="file-name">ontology.json</span>
+    </div>
+  </header>
+
+  <div id="messages" role="status" aria-live="polite"></div>
+
+  <main id="workspace">
+    <section id="graph-area" aria-labelledby="graph-heading">
+      <h2 id="graph-heading" class="visually-hidden">Graph</h2>
+      <div id="graph"></div>
+      <div id="graph-empty">
+        <p>No nodes yet</p>
+      </div>
+      <p id="status-line">0 nodes, 0 connections</p>
+    </section>
+
+    <section id="panel" aria-labelledby="panel-heading">
+      <h2 id="panel-heading">Details</h2>
+      <p id="panel-empty">Nothing selected.</p>
+    </section>
+  </main>
 </body>
 </html>

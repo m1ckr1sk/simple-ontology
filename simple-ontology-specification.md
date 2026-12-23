@@ -201,7 +201,7 @@ model.js            model: data, file checks, edit rules, undo, reading and writ
 app.js              page: upload and download, graph and panel
 lib/                graph libraries, stored locally
 animals.json        example ontology
-tests/              model tests run in Node, test-only libraries in tests/lib/, and the 500-node test file; not needed to run the tool
+tests/              model and page-helper tests run in Node, test-only libraries in tests/lib/, and the 500-node test file; not needed to run the tool
 ```
 
 - **Model first.** Edits change an in-memory model, and the graph and panel redraw from it. File checks and edit rules live in the model, so they can be tested without a browser.
