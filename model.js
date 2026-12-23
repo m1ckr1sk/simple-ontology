@@ -1,6 +1,8 @@
 /*
  * model.js - ontology model: data, reading and writing file text, and the
- * edit rules (each edit returns a new doc and never changes its input).
+ * edit rules (each edit returns a new doc and never changes its input). It
+ * also owns the undo history: every doc since the file opened, and which
+ * step was last uploaded or downloaded.
  *
  * Classic script (not an ES module). Runs in the browser and in Node.
  * Uses no browser objects and no graph library.
@@ -1250,6 +1252,141 @@
     return Array.from(seen);
   }
 
+  /* ----------------------------------------------------- undo history */
+
+  /*
+   * A history holds every doc since the file was opened or created, so each
+   * edit can be undone as one step. Callers treat it as an opaque value and
+   * read it only through the functions below. No function here changes a
+   * history; each change returns a new one.
+   *   { docs: [doc0, doc1, ...], steps: [null, { edit, info }, ...],
+   *     at (index of the current doc), savedAt (-1 when no doc in the
+   *     history matches the last upload or download) }
+   * steps[i] is the edit that turned docs[i - 1] into docs[i], with the
+   * edit's info unchanged (the page maps held names and refs with it).
+   * "Unsaved" means at !== savedAt: it clears only when undo or redo returns
+   * to the saved step, never by comparing content. There is no limit.
+   */
+
+  // The edits that can be applied through applyEdit, by name.
+  var EDITS = {
+    addNode: addNode,
+    renameNode: renameNode,
+    setDescription: setDescription,
+    deleteNode: deleteNode,
+    addConnection: addConnection,
+    setConnectionLabel: setConnectionLabel,
+    setConnectionTarget: setConnectionTarget,
+    reverseConnection: reverseConnection,
+    deleteConnection: deleteConnection,
+    createMissingTarget: createMissingTarget
+  };
+
+  // Checks the shape and that the current doc (only) has a nodes array, so
+  // startHistory(undefined) and similar give a history that is refused.
+  function isHistory(h) {
+    return isPlainObject(h) && Array.isArray(h.docs) && Array.isArray(h.steps) &&
+      h.docs.length === h.steps.length && Number.isInteger(h.at) &&
+      h.at >= 0 && h.at < h.docs.length && Number.isInteger(h.savedAt) &&
+      isPlainObject(h.docs[h.at]) && Array.isArray(h.docs[h.at].nodes);
+  }
+
+  function makeHistory(docs, steps, at, savedAt) {
+    return { docs: docs, steps: steps, at: at, savedAt: savedAt };
+  }
+
+  /*
+   * startHistory(doc, unsaved = false) -> history
+   * A new history with no steps. Pass unsaved true when the file was opened
+   * with changes (parseOntology's `changed`), so it starts unsaved and stays
+   * so until saved.
+   */
+  function startHistory(doc, unsaved) {
+    return makeHistory([doc], [null], 0, unsaved === true ? -1 : 0);
+  }
+
+  // currentDoc(history) -> doc (null if history is not a usable history)
+  function currentDoc(history) {
+    return isHistory(history) ? history.docs[history.at] : null;
+  }
+
+  /*
+   * applyEdit(history, edit, ...args) -> { ok: true, history, info }
+   *                                    | { ok: false, error }
+   * Runs the named edit on the current doc with the given args. A refused
+   * edit returns the edit's own error. An edit that changes nothing returns
+   * the same history. Otherwise any redo steps are dropped and the new doc
+   * becomes the current step. The returned info is shared with the history:
+   * treat it as read-only.
+   */
+  function applyEdit(history, edit) {
+    if (!isHistory(history)) {
+      return fail(makeError('not-history', 'The undo history is not usable.'));
+    }
+    if (typeof edit !== 'string' || !has(EDITS, edit)) {
+      return fail(makeError('unknown-edit', typeof edit === 'string' ? 'There is no edit called ' + quoted(edit) + '.' : 'The edit name must be text.'));
+    }
+    var current = history.docs[history.at];
+    var args = [current].concat(Array.prototype.slice.call(arguments, 2));
+    var result = EDITS[edit].apply(null, args);
+    if (!result.ok) return result;
+    if (result.doc === current) return { ok: true, history: history, info: result.info };
+    var at = history.at + 1;
+    var docs = history.docs.slice(0, at);
+    var steps = history.steps.slice(0, at);
+    docs.push(result.doc);
+    steps.push({ edit: edit, info: result.info });
+    var savedAt = history.savedAt > history.at ? -1 : history.savedAt;
+    return { ok: true, history: makeHistory(docs, steps, at, savedAt), info: result.info };
+  }
+
+  /*
+   * undo(history) -> { history, step }
+   * Goes back one step. step is the { edit, info } that was undone, or null
+   * (and the same history) when there is nothing to undo. The step is shared
+   * with the history: treat it as read-only.
+   */
+  function undo(history) {
+    if (!canUndo(history)) return { history: history, step: null };
+    return {
+      history: makeHistory(history.docs, history.steps, history.at - 1, history.savedAt),
+      step: history.steps[history.at]
+    };
+  }
+
+  /*
+   * redo(history) -> { history, step }
+   * Goes forward one step. step is the { edit, info } that was reapplied, or
+   * null (and the same history) when there is nothing to redo. The step is
+   * shared with the history: treat it as read-only.
+   */
+  function redo(history) {
+    if (!canRedo(history)) return { history: history, step: null };
+    return {
+      history: makeHistory(history.docs, history.steps, history.at + 1, history.savedAt),
+      step: history.steps[history.at + 1]
+    };
+  }
+
+  function canUndo(history) {
+    return isHistory(history) && history.at > 0;
+  }
+
+  function canRedo(history) {
+    return isHistory(history) && history.at < history.docs.length - 1;
+  }
+
+  // True when there are edits since the last open, upload or download.
+  function isUnsaved(history) {
+    return isHistory(history) && history.at !== history.savedAt;
+  }
+
+  // markSaved(history) -> history: call after a download.
+  function markSaved(history) {
+    if (!isHistory(history) || history.savedAt === history.at) return history;
+    return makeHistory(history.docs, history.steps, history.at, history.at);
+  }
+
   var api = {
     parseOntology: parseOntology,
     serializeOntology: serializeOntology,
@@ -1269,6 +1406,15 @@
     deleteConnection: deleteConnection,
     createMissingTarget: createMissingTarget,
     connectionLabels: connectionLabels,
+    startHistory: startHistory,
+    currentDoc: currentDoc,
+    applyEdit: applyEdit,
+    undo: undo,
+    redo: redo,
+    canUndo: canUndo,
+    canRedo: canRedo,
+    isUnsaved: isUnsaved,
+    markSaved: markSaved,
     findConnection: findConnection,
     nameKey: nameKey,
     cleanLabel: cleanLabel,

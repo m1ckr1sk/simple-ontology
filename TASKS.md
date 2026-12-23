@@ -150,7 +150,14 @@ Status: Done. 392 of 392 tests pass (`tests/task5.test.js` and `tests/task5-test
 
 ## Task 6: Undo, redo and the unsaved flag in the model
 
-Status: Not started
+Status: Done. 504 of 504 tests pass (`tests/task6.test.js` and `tests/task6-tester.test.js`). The tester found one failing test: a hand-built history holding something that isn't a doc made `applyEdit` crash instead of refusing it. It was fixed in one round, and the reviewer found nothing to fix before or after.
+
+- AC 4 and AC 5 are checked from file text: one undo gives back the original bytes.
+- For the page: treat the `info` and `step` that history functions return as read-only, because they are shared with the history. Keep only `history` and read the doc through `currentDoc`. Call `markSaved` after a download has started (after `canSave` passes). On upload, call `startHistory(r.doc, r.changed)`; on New, call `startHistory({ nodes: [] })`.
+- Manual checks for the page tasks (from the tester):
+  1. Open `animals.json`, rename Animal to Creature, press Ctrl+Z once. Animal and both incoming connections come back, and "(unsaved)" disappears.
+  2. Add node X, then delete it. "(unsaved)" stays.
+  3. Open a file with a connection to a missing node, click Create node, press Ctrl+Z. The problem is listed again and Download is blocked.
 
 - **User can:** nothing new in the page yet.
 - **Spec:** Editing intro ("every edit can be undone") and row "Undo and redo"; Opening and saving files, third bullet (edits since the last upload or download).
@@ -163,6 +170,11 @@ Status: Not started
   - The model reports whether there are edits since the last open or save (see decision D5).
   - A refused edit adds nothing to the undo history.
   - A no-op edit (one returning `ok` with the same doc, such as renaming a node to its own name) adds nothing to the undo history either: push only when `ok && result.doc !== current`.
+- **Decisions (user, Task 6):**
+  - "Unsaved" clears only when undo or redo returns to the step last uploaded or downloaded, not when new edits happen to recreate the same content.
+  - Undo history has no limit.
+  - Changing the file name in the toolbar is not an edit. It can't be undone and doesn't mark the file unsaved (affects Tasks 9 and 16).
+- **Design:** history of doc snapshots in `model.js`: `startHistory`, `currentDoc`, `applyEdit(history, editName, ...args)`, `undo`, `redo`, `canUndo`, `canRedo`, `isUnsaved`, `markSaved`. The page holds only `history` and reads the doc through `currentDoc`. After undo or redo, the page maps held names and refs using the step's `info` (`oldName`, `previous`), then checks them with `findNodeIndex` or `findConnection`.
 - **UX design:** No. **Very small:** No.
 
 ## Task 7: Page shell with New
