@@ -1,5 +1,6 @@
 /*
- * model.js - ontology model: data, reading and writing file text.
+ * model.js - ontology model: data, reading and writing file text, and the
+ * edit rules (each edit returns a new doc and never changes its input).
  *
  * Classic script (not an ES module). Runs in the browser and in Node.
  * Uses no browser objects and no graph library.
@@ -34,10 +35,36 @@
 
   /* ---------------------------------------------------------- helpers */
 
-  // Key used to compare names: case, surrounding spaces and Unicode form
-  // (NFC) ignored. '' means blank.
+  // Invisible formatting characters (Unicode default-ignorable code points)
+  // are ignored in names, except those that change what is shown: the
+  // zero-width non-joiner and joiner (U+200C, U+200D; emoji sequences such as
+  // families, and joining in scripts such as Persian), variation selectors
+  // (U+FE00-U+FE0F, U+E0100-U+E01EF; text or emoji style) and tag characters
+  // (U+E0020-U+E007F; subdivision flags such as England and Scotland).
+  var IGNORABLE = /\p{Default_Ignorable_Code_Point}/gu;
+  var KEPT_IGNORABLE = /^[\u200C\u200D\uFE00-\uFE0F\u{E0020}-\u{E007F}\u{E0100}-\u{E01EF}]$/u;
+
+  var KEPT_IGNORABLES = /[\u200C\u200D\uFE00-\uFE0F\u{E0020}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
+
+  function dropIgnorable(ch) {
+    return KEPT_IGNORABLE.test(ch) ? ch : '';
+  }
+
+  // Key used to compare names: ignored invisible characters (above),
+  // surrounding spaces, case (full case matching, so "ß", "ẞ" and "SS" match,
+  // and final sigma matches sigma) and Unicode form (NFC) ignored. '' means
+  // blank. Ignorables go first, so they cannot block NFC composition or hide
+  // spaces from trim. Lower-casing comes before upper-casing because "ẞ"
+  // (U+1E9E) has no upper-case change but lower-cases to "ß", which then
+  // upper-cases to "SS". NFC runs again last because case mapping can give
+  // decomposed text. Unpaired surrogates are not ignorable, so they stay in
+  // the key and are caught by isEncodableName.
+  // A name made only of spaces and invisible characters (including the kept
+  // ones) is blank, so its key is ''. Every blank check uses this.
   function nameKey(name) {
-    return String(name).trim().toLowerCase().normalize('NFC');
+    var key = String(name).replace(IGNORABLE, dropIgnorable).trim().normalize('NFC')
+      .toLowerCase().toUpperCase().toLowerCase().normalize('NFC');
+    return key.replace(KEPT_IGNORABLES, '').trim() === '' ? '' : key;
   }
 
   // True if s is text that encodeURIComponent accepts (no unpaired surrogate).
@@ -85,6 +112,12 @@
       if (!has(b, ka[k]) || !sameJson(a[ka[k]], b[ka[k]])) return false;
     }
     return true;
+  }
+
+  // Key for the repeat rule: two connections from the same node are exact
+  // repeats when their `to` and label are the same.
+  function connKey(to, label) {
+    return JSON.stringify([to, label]);
   }
 
   // Labels lose spaces at the start and end when read or entered.
@@ -337,7 +370,7 @@
         var m = seen.get(key);
         return nodeError('duplicate-name', 'name', node, i,
           nodeLabel(node, i) + ' has the same name as node ' + (m + 1) + shownName(nodes[m].name) +
-          '. Names must be different, ignoring capital letters, spaces at the start or end, and how accented letters are stored. Rename or remove one of them.',
+          '. Names must be different, ignoring capital letters, spaces at the start or end, invisible characters, and how accented letters are stored. Rename or remove one of them.',
           { otherNodeIndex: m });
       }
       seen.set(key, i);
@@ -451,7 +484,7 @@
         collectUnknown(c, CONN_KEYS, 'connection', unknown);
         var to = refToName(c.to);
         var label = has(c, 'label') ? cleanLabel(c.label) : '';
-        var key = JSON.stringify([to, label]);
+        var key = connKey(to, label);
         if (seen.has(key)) {
           repeatsRemoved++;
           return;
@@ -634,11 +667,275 @@
     return lines.join('\n') + '\n';
   }
 
+  /* ------------------------------------------------- edit rules: nodes */
+
+  /*
+   * Every edit takes a valid doc and returns { ok: true, doc, info } or
+   * { ok: false, error }. It never throws and never changes its input:
+   * unchanged nodes and connection objects are shared with the input, and a
+   * change gives a new top-level doc. An edit that changes nothing returns the
+   * same doc with info.changed false. Nodes are identified by their exact
+   * stored name.
+   */
+
+  function fail(error) {
+    return { ok: false, error: error };
+  }
+
+  // Line endings: '\r\n' and a lone '\r' become '\n'. Nothing else changes.
+  function normaliseLines(s) {
+    return s.replace(/\r\n?/g, '\n');
+  }
+
+  // A value from the caller, shown safely in a message.
+  function quoted(name) {
+    var s;
+    try {
+      s = cutText(name);
+    } catch (e) {
+      s = '';
+    }
+    return '"' + s + '"';
+  }
+
+  function descriptionNotText() {
+    return makeError('wrong-type', 'The description must be text.', { field: 'description' });
+  }
+
+  function notFound(name) {
+    return makeError('node-not-found',
+      'There is no node called ' + quoted(name) + '. It may have been renamed or deleted.', { name: name });
+  }
+
+  function plural(n, one, many) {
+    return n === 1 ? one : many;
+  }
+
+  function settleMessage(n, name) {
+    return n + plural(n, ' connection that pointed to a missing node now points to ',
+      ' connections that pointed to a missing node now point to ') + quoted(name) + '.';
+  }
+
+  function mergeMessage(n) {
+    return n === 1
+      ? '1 connection became an exact repeat of another and was removed.'
+      : n + ' connections became exact repeats of others and were removed.';
+  }
+
+  /*
+   * findNodeIndex(doc, name) -> index of the node named exactly `name`, or -1.
+   */
+  function findNodeIndex(doc, name) {
+    var nodes = doc.nodes;
+    for (var i = 0; i < nodes.length; i++) if (nodes[i].name === name) return i;
+    return -1;
+  }
+
+  /*
+   * checkNodeName(doc, name, ownName?) -> error | null
+   * Does not trim. The node named exactly ownName (if given) is skipped in
+   * the duplicate check, so a node may take its own name in another case or
+   * spacing.
+   */
+  function checkNodeName(doc, name, ownName) {
+    if (typeof name !== 'string') {
+      return makeError('wrong-type', 'The name must be text.', { field: 'name' });
+    }
+    var key = nameKey(name);
+    if (key === '') {
+      return makeError('blank-name', 'Type a name. It can\'t be blank or only spaces.', { field: 'name' });
+    }
+    if (!isEncodableName(name)) {
+      return makeError('unencodable-name', 'This name contains a broken character (an unpaired surrogate),' +
+        ' so it can\'t be saved. Retype the name.', { field: 'name' });
+    }
+    var nodes = doc.nodes;
+    for (var i = 0; i < nodes.length; i++) {
+      var other = nodes[i].name;
+      if (ownName !== undefined && other === ownName) continue;
+      if (nameKey(other) === key) {
+        return makeError('duplicate-name', 'There is already a node called ' + quoted(other) +
+          '. Names must be different, ignoring capital letters, spaces at the start or end, invisible characters, and how accented letters are stored.',
+          { field: 'name', otherName: other });
+      }
+    }
+    return null;
+  }
+
+  // Number of connections anywhere whose `to` is exactly `name`.
+  function countPointingTo(nodes, name) {
+    var count = 0;
+    nodes.forEach(function (n) {
+      n.connections.forEach(function (c) { if (c.to === name) count++; });
+    });
+    return count;
+  }
+
+  // Appends { name, description, connections: [] } last. `name` is used
+  // exactly as given (Task 5's "Create node" passes the untrimmed `to`).
+  function insertNode(doc, name, description) {
+    return { nodes: doc.nodes.concat([{ name: name, description: description, connections: [] }]) };
+  }
+
+  /*
+   * renameRefs(nodes, oldName, newName) -> { nodes, updated, settled, merged }
+   * Every connection with `to === oldName` gets `to: newName`, keeping its
+   * label and place. In each list that changed, exact repeats (same `to` and
+   * label) are then dropped, keeping the first. settled counts connections
+   * whose `to` was already exactly newName.
+   */
+  function renameRefs(nodes, oldName, newName) {
+    var updated = 0;
+    var merged = 0;
+    var settled = countPointingTo(nodes, newName);
+    var out = nodes.map(function (n) {
+      var rewritten = false;
+      var conns = n.connections.map(function (c) {
+        if (c.to !== oldName) return c;
+        rewritten = true;
+        updated++;
+        return { to: newName, label: c.label };
+      });
+      if (!rewritten) return n;
+      var seen = new Set();
+      conns = conns.filter(function (c) {
+        var key = connKey(c.to, c.label);
+        if (seen.has(key)) {
+          merged++;
+          return false;
+        }
+        seen.add(key);
+        return true;
+      });
+      return { name: n.name, description: n.description, connections: conns };
+    });
+    return { nodes: out, updated: updated, settled: settled, merged: merged };
+  }
+
+  /*
+   * addNode(doc, name, description = '') -> { ok, doc, info } | { ok: false, error }
+   * Trims the name, checks it, and appends the node last.
+   * info: { changed: true, name, index, settled, message? }
+   */
+  function addNode(doc, name, description) {
+    if (description === undefined) description = '';
+    var trimmed = typeof name === 'string' ? name.trim() : name;
+    var error = checkNodeName(doc, trimmed);
+    if (error) return fail(error);
+    if (typeof description !== 'string') {
+      return fail(descriptionNotText());
+    }
+    var settled = countPointingTo(doc.nodes, trimmed);
+    var info = { changed: true, name: trimmed, index: doc.nodes.length, settled: settled };
+    if (settled > 0) info.message = settleMessage(settled, trimmed);
+    return { ok: true, doc: insertNode(doc, trimmed, normaliseLines(description)), info: info };
+  }
+
+  /*
+   * renameNode(doc, oldName, newName) -> { ok, doc, info } | { ok: false, error }
+   * info: { changed, oldName, name, updated, settled, merged, message? }
+   */
+  function renameNode(doc, oldName, newName) {
+    var index = findNodeIndex(doc, oldName);
+    if (index === -1) return fail(notFound(oldName));
+    // Exactly the stored name, or the same once trimmed: nothing to do. (A
+    // node stored as " Dog " is not renamed by passing " Dog " back.)
+    var trimmed = typeof newName === 'string' ? newName.trim() : newName;
+    if (newName === oldName || trimmed === oldName) {
+      return { ok: true, doc: doc, info: { changed: false, oldName: oldName, name: oldName, updated: 0, settled: 0, merged: 0 } };
+    }
+    var error = checkNodeName(doc, trimmed, oldName);
+    if (error) return fail(error);
+
+    var r = renameRefs(doc.nodes, oldName, trimmed);
+    var nodes = r.nodes.slice();
+    var n = nodes[index];
+    nodes[index] = { name: trimmed, description: n.description, connections: n.connections };
+
+    var info = { changed: true, oldName: oldName, name: trimmed, updated: r.updated, settled: r.settled, merged: r.merged };
+    var parts = [];
+    if (r.settled > 0) parts.push(settleMessage(r.settled, trimmed));
+    if (r.merged > 0) parts.push(mergeMessage(r.merged));
+    if (parts.length > 0) info.message = parts.join(' ');
+    return { ok: true, doc: { nodes: nodes }, info: info };
+  }
+
+  /*
+   * setDescription(doc, name, description) -> { ok, doc, info } | { ok: false, error }
+   * Line endings become '\n'; nothing else changes. info: { changed, name }
+   */
+  function setDescription(doc, name, description) {
+    var index = findNodeIndex(doc, name);
+    if (index === -1) return fail(notFound(name));
+    if (typeof description !== 'string') {
+      return fail(descriptionNotText());
+    }
+    var n = doc.nodes[index];
+    var text = normaliseLines(description);
+    if (normaliseLines(n.description) === text) {
+      return { ok: true, doc: doc, info: { changed: false, name: name } };
+    }
+    var nodes = doc.nodes.slice();
+    nodes[index] = { name: n.name, description: text, connections: n.connections };
+    return { ok: true, doc: { nodes: nodes }, info: { changed: true, name: name } };
+  }
+
+  /*
+   * deleteNode(doc, name) -> { ok, doc, info } | { ok: false, error }
+   * Removes the node, its own connections, and every connection to it.
+   * removed counts the node's own connections (a self-loop once) plus those
+   * in other nodes that point to it.
+   * info: { changed: true, name, index, removed, message }
+   */
+  function deleteNode(doc, name) {
+    var index = findNodeIndex(doc, name);
+    if (index === -1) return fail(notFound(name));
+    var removed = doc.nodes[index].connections.length;
+    var nodes = [];
+    doc.nodes.forEach(function (n, i) {
+      if (i === index) return;
+      var kept = n.connections.filter(function (c) { return c.to !== name; });
+      if (kept.length === n.connections.length) {
+        nodes.push(n);
+      } else {
+        removed += n.connections.length - kept.length;
+        nodes.push({ name: n.name, description: n.description, connections: kept });
+      }
+    });
+    var message = removed === 0
+      ? 'Deleted ' + quoted(name) + '. It had no connections.'
+      : 'Deleted ' + quoted(name) + ' and its ' + removed + plural(removed, ' connection.', ' connections.');
+    return { ok: true, doc: { nodes: nodes }, info: { changed: true, name: name, index: index, removed: removed, message: message } };
+  }
+
+  /*
+   * incomingConnections(doc, name) -> [{ from, to, label }]
+   * Worked out from every node's connections, in node order then connection
+   * order, self-loops included. An unknown name gives [].
+   */
+  function incomingConnections(doc, name) {
+    var list = [];
+    if (findNodeIndex(doc, name) === -1) return list;
+    doc.nodes.forEach(function (n) {
+      n.connections.forEach(function (c) {
+        if (c.to === name) list.push({ from: n.name, to: c.to, label: c.label });
+      });
+    });
+    return list;
+  }
+
   var api = {
     parseOntology: parseOntology,
     serializeOntology: serializeOntology,
     findMissingTargets: findMissingTargets,
     canSave: canSave,
+    checkNodeName: checkNodeName,
+    addNode: addNode,
+    renameNode: renameNode,
+    setDescription: setDescription,
+    deleteNode: deleteNode,
+    incomingConnections: incomingConnections,
+    findNodeIndex: findNodeIndex,
     nameKey: nameKey,
     cleanLabel: cleanLabel,
     nameToRef: nameToRef,

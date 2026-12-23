@@ -32,7 +32,7 @@ A node holds three things only: a name, a description and its outgoing connectio
 | `@context` | object | Yes | The standard context shown in the example. See "Checks when a file opens" |
 | `nodes` | list | Yes, may be empty | The nodes, in order |
 | `@id` | text | Written on every node | The node's reference, worked out from its name. See "Web addresses" |
-| `name` | text | Yes | Not blank; unique in the file, ignoring case, surrounding spaces and differences in how accented letters are stored (Unicode NFC). Names are saved exactly as typed. Spaces at the start and end are removed when a name is entered in the panel |
+| `name` | text | Yes | Not blank; unique in the file, ignoring case (full Unicode case matching, so "ß" matches "SS"), surrounding spaces, invisible formatting characters such as zero-width spaces and soft hyphens (but not the joiners, variation selectors and tags that shape emoji and some scripts), and differences in how accented letters are stored (Unicode NFC). A name made only of spaces and invisible characters is blank. Names are saved exactly as typed. Spaces at the start and end are removed when a name is entered in the panel |
 | `description` | text | Yes, may be empty | Plain text; line breaks allowed |
 | `connections` | list | Yes, may be empty | Outgoing connections only |
 | `connections[].to` | text | Yes | The reference of a node in the same file. See "Web addresses" |
@@ -163,7 +163,7 @@ Every edit is made on the graph or in the side panel, and every edit can be undo
 | Action | How | Result |
 | --- | --- | --- |
 | Add a node | "+ Node", or double-click empty space | The panel opens with the name field ready; the node is created once the name is valid |
-| Rename a node | Edit the name in the panel | Every connection to that node is updated in the same step. A node may be renamed to a different case or spacing of its own name |
+| Rename a node | Edit the name in the panel | Every connection to that node is updated in the same step. A node may be renamed to a different case or spacing of its own name. Adding or renaming a node to the name of a missing target settles those connections and says so; any connection that becomes an exact repeat is removed, keeping the first copy |
 | Edit a description | Edit the text in the panel | Applied when the field loses focus |
 | Add a connection | Drag from a node's edge handle to another node, or "+ Add connection" in the panel | Offers an optional label, suggesting those already used in the file; it can be left blank |
 | Create while connecting | Type a new name as the connection's target | Creates the node and the connection as one step |

@@ -92,7 +92,19 @@ Status: Done (23 December 2026). 234 of 234 tests pass with `node --test`. Fix r
 
 ## Task 4: Model edit rules for nodes
 
-Status: In progress
+Status: Done (23 December 2026). 308 of 308 tests pass with `node --test`. Follow-up and two fix rounds:
+- An unchanged name with surrounding spaces is no longer renamed.
+- The user approved fuller name matching: invisible characters are ignored except joiners, variation selectors and tags; full case matching, so ẞ, ß and SS match; a name of only invisible characters is blank.
+- Final review: nothing to fix.
+
+Accepted limits:
+- Turkish ı matches i, and İ doesn't match i. The user chose to leave this.
+- A name with a kept joiner or variation selector, such as `Dog\u200D`, can sit beside "Dog" and look the same.
+
+Optional follow-ups:
+- Also strip a zero-width joiner or non-joiner at the very start or end of a name.
+- Correct the comment about surrogates in `nameKey`.
+- Decide whether to keep the Mongolian variation selectors (U+180B–U+180D, U+180F).
 
 - **User can:** nothing new in the page yet.
 - **Spec:** Editing table rows "Add a node", "Rename a node", "Edit a description", "Delete a node"; paragraph after the table ("An invalid name ... changes nothing"); Opening and saving files (new items go last).
@@ -109,7 +121,7 @@ Status: In progress
 
 ## Task 5: Model edit rules for connections
 
-Status: Not started
+Status: In progress
 
 - **User can:** nothing new in the page yet.
 - **Spec:** Connection rules; Editing table rows "Add a connection", "Create while connecting", "Edit a connection", "Delete a connection"; "Checks when a file opens", row 2 ("Create node" or "Remove connection").
@@ -143,6 +155,7 @@ Status: Not started
   - Undo history starts empty whenever a file is opened or created.
   - The model reports whether there are edits since the last open or save (see decision D5).
   - A refused edit adds nothing to the undo history.
+  - A no-op edit (one returning `ok` with the same doc, such as renaming a node to its own name) adds nothing to the undo history either: push only when `ok && result.doc !== current`.
 - **UX design:** No. **Very small:** No.
 
 ## Task 7: Page shell with New
@@ -256,6 +269,7 @@ Status: Not started
   - A new node is created only once its name is valid.
   - A description change applies when the field loses focus.
   - The graph animates from its current positions after an edit instead of jumping.
+  - A rename carries the node's position, pin and selection over to the new name, using `info.oldName` from `renameNode`.
   - The status line counts update.
 - **UX design:** Yes. **Very small:** No.
 
