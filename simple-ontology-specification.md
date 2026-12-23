@@ -4,77 +4,111 @@
 
 ## Purpose and scope
 
-The tool is a single web page for drawing, reading and editing an ontology as a graph. Each ontology is one plain JSON file, and the page arranges the graph itself.
+The tool is a single web page for drawing, reading and editing an ontology as a graph. Each ontology is one JSON-LD file (JSON for Linked Data, a W3C standard), and the page arranges the graph itself.
 
 **In scope**
 
-- Open, create, edit and save an ontology held in a static JSON file
+- Open, create, edit and save an ontology held in a static JSON-LD file
+- Write every file as valid JSON-LD, in which each node has a web address worked out from its name, and each connection links to its target node
 - Show nodes and their named, directed connections, arranged automatically
 - Run from any static web host, with no server code, database or login
 
 **Out of scope**
 
-- Extra node fields such as types, colours, tags, dates or positions
-- Reasoning, inference or class rules, and OWL or RDF import and export
+- Extra node fields such as types (`@type`), colours, tags, dates or positions
+- Reasoning, inference or class rules
+- Opening JSON-LD written by other tools, and import or export of other RDF or OWL formats. The tool reads and writes only the layout in this spec; it does not expand, compact or fetch JSON-LD contexts
+- Files in the earlier plain-JSON format, without `@context`
 - Several people editing the same file at once
 
 ## Data model and file format
 
-A node holds three things only: a name, a description and its outgoing connections. The name is also the node's identifier, so no separate ID is stored.
+A file is a JSON-LD document: one JSON object with two keys, `@context` and `nodes`. The `@context` is fixed text, the same in every file and shown in the example below. It maps `name` to `rdfs:label` and `description` to `rdfs:comment`, and gives the tool's own terms for connections in the vocabulary `https://m1ckr1sk.github.io/simple-ontology/vocab#`. It belongs to the file, not to any node, and cannot be edited in the tool.
+
+A node holds three things only: a name, a description and its outgoing connections. The name is also the node's identifier. The file gives each node an `@id`, but it is worked out from the name when the file is saved, never stored in the model or edited separately.
 
 | Field | Type | Required | Rule |
 | --- | --- | --- | --- |
-| `name` | text | Yes | Not blank; unique in the file, ignoring case and surrounding spaces. Spaces at the start and end are removed when a name is entered in the panel |
+| `@context` | object | Yes | The standard context shown in the example. See "Checks when a file opens" |
+| `nodes` | list | Yes, may be empty | The nodes, in order |
+| `@id` | text | Written on every node | The node's reference, worked out from its name. See "Web addresses" |
+| `name` | text | Yes | Not blank; unique in the file, ignoring case, surrounding spaces and differences in how accented letters are stored (Unicode NFC). Names are saved exactly as typed. Spaces at the start and end are removed when a name is entered in the panel |
 | `description` | text | Yes, may be empty | Plain text; line breaks allowed |
 | `connections` | list | Yes, may be empty | Outgoing connections only |
-| `connections[].to` | text | Yes | Exact name of a node in the same file |
+| `connections[].to` | text | Yes | The reference of a node in the same file. See "Web addresses" |
 | `connections[].label` | text | No | The relationship, such as "is a" or "part of" |
 
 ```json
 {
+  "@context": {
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "so": "https://m1ckr1sk.github.io/simple-ontology/vocab#",
+    "nodes": "@graph",
+    "name": "rdfs:label",
+    "description": "rdfs:comment",
+    "connections": "so:connection",
+    "to": { "@id": "so:to", "@type": "@id" },
+    "label": "so:label"
+  },
   "nodes": [
     {
+      "@id": "#Living%20thing",
       "name": "Living thing",
       "description": "Anything that is or was alive.",
       "connections": []
     },
     {
+      "@id": "#Animal",
       "name": "Animal",
       "description": "A living thing that eats and moves.",
-      "connections": [{ "to": "Living thing", "label": "is a" }]
+      "connections": [{ "to": "#Living%20thing", "label": "is a" }]
     },
     {
+      "@id": "#Dog",
       "name": "Dog",
       "description": "A domesticated animal.",
-      "connections": [{ "to": "Animal", "label": "is a" }]
+      "connections": [{ "to": "#Animal", "label": "is a" }]
     },
     {
+      "@id": "#Person",
       "name": "Person",
       "description": "A human being.",
       "connections": [
-        { "to": "Animal", "label": "is a" },
-        { "to": "Dog", "label": "owns" }
+        { "to": "#Animal", "label": "is a" },
+        { "to": "#Dog", "label": "owns" }
       ]
     }
   ]
 }
 ```
 
+**Web addresses**
+
+- A node's reference is `#` followed by its name, URI-encoded as JavaScript's `encodeURIComponent` does it, so "Living thing" becomes `#Living%20thing`. It is used as the node's `@id` and in `to` on every connection to it.
+- References are relative, so linked-data tools resolve them against wherever the file is published. No `@base` is written.
+- Renaming a node changes its reference. Every connection to it is updated in the same step, but links from outside the file to the old reference stop working.
+- A name that cannot be encoded, because it contains an unpaired surrogate character, is refused.
+- Labels stay as text. Linked-data tools see each connection as a link to its target with a text label; the tool does not map labels such as "is a" to standard properties.
+
 **Connection rules**
 
-- A connection runs from the node that stores it to the node named in `to`. Incoming connections are worked out, never stored.
+- A connection runs from the node that stores it to the node referenced in `to`. Incoming connections are worked out, never stored.
 - Two nodes may have several connections if the labels differ. An exact repeat (same source, target and label) is rejected.
 - Loops are allowed, including a node connected to itself, such as Person "knows" Person.
-- A blank label is saved by leaving out `label`; a file with `"label": ""` is read as having no label. Spaces at the start and end of a label are removed when it is read or entered, so a label of only spaces is blank. `to` must match a node's name exactly, including case and spaces.
+- A blank label is saved by leaving out `label`; a file with `"label": ""` is read as having no label. Spaces at the start and end of a label are removed when it is read or entered, so a label of only spaces is blank. The name decoded from `to` must match a node's name exactly, including case and spaces.
 
 **Checks when a file opens**
 
 | Problem | What the tool does |
 | --- | --- |
-| Invalid JSON, a missing or wrongly typed required field, or duplicate names | Refuses to open the file and says what is wrong; for invalid JSON it gives the line where possible, and for other problems the node's position and name; the current graph stays open |
+| Invalid JSON, a missing or wrongly typed required field, duplicate names, or a `to` that is not a valid reference (it does not start with `#`, or cannot be decoded) | Refuses to open the file and says what is wrong; for invalid JSON it gives the line where possible, and for other problems the node's position and name; the current graph stays open |
+| No `@context`, such as a file in the earlier plain-JSON format | Refuses to open the file and says it is not in this tool's JSON-LD format |
+| An `@context` that differs from the standard one (spacing and key order do not count) | Opens the file, warns that the tool reads fields by their names only, and that saving will replace the context with the standard one |
+| A node `@id` that is missing or does not match the node's name | Opens the file, using the name; warns that saving will rewrite the `@id` |
+| A `to` that decodes correctly but is not encoded the standard way, such as `#Living thing` | Opens the file and rewrites the reference the standard way when saving |
 | A connection to a node that does not exist | Opens the file and lists each one, offering "Create node" or "Remove connection"; saving waits until all are settled. Settling a problem is an edit and can be undone; undoing it lists the problem again and blocks saving |
 | An exact repeat of a connection | Opens the file, keeps one copy and says so |
-| Fields not in this format | Opens the file, names the fields and warns that saving will remove them |
+| Fields not in this format, including JSON-LD keywords other than `@context` and a node's `@id`, such as `@type` | Opens the file, names the fields and warns that saving will remove them |
 
 ## Display and layout
 
@@ -153,8 +187,8 @@ Files are opened by upload and saved by download, in the same way in every brows
 - When the page first opens, it starts an empty ontology called `ontology.json`, as if New had been pressed.
 - The file name can be changed in the toolbar before downloading.
 - A download is a new copy; the uploaded original is not changed. The browser may add a number to the name, such as `animals (1).json`, if one already exists.
-- The toolbar shows whether there are edits since the last upload or download. Uploading another file, starting a new one or closing the page with such edits asks first. A file opens as unsaved if the open-time checks changed it (repeats removed or unknown fields dropped). Undoing back to the last uploaded or downloaded state clears the unsaved mark.
-- Files are written as UTF-8 with two-space indentation. Node and connection order is kept and new items go last, so versions are easy to compare. Keys are written in the order `name`, `description`, `connections`, and `to`, `label`; lines end with LF; the file ends with one newline. Each connection is written on one line. An empty list is written `[]`; a single connection stays on the same line as `connections`; two or more are each written on their own line.
+- The toolbar shows whether there are edits since the last upload or download. Uploading another file, starting a new one or closing the page with such edits asks first. A file opens as unsaved if the open-time checks changed it (repeats removed, unknown fields dropped, spaces removed from labels, or the context, a node `@id` or a reference rewritten), and says what changed. Undoing back to the last uploaded or downloaded state clears the unsaved mark.
+- Files are written as UTF-8 with two-space indentation. Node and connection order is kept and new items go last, so versions are easy to compare. The file's keys are written in the order `@context`, `nodes`, and the `@context` exactly as in the example, one term per line. Node keys are written in the order `@id`, `name`, `description`, `connections`, and connection keys in the order `to`, `label`; lines end with LF; the file ends with one newline. Each connection is written on one line. An empty list is written `[]`; a single connection stays on the same line as `connections`; two or more are each written on their own line.
 
 ## Technical design
 
@@ -171,7 +205,7 @@ tests/              model tests run in Node, and the 500-node test file; not nee
 ```
 
 - **Model first.** Edits change an in-memory model, and the graph and panel redraw from it. File checks and edit rules live in the model, so they can be tested without a browser.
-- **No outside requests.** Libraries are served from `lib/`, so the tool works offline and ontology content stays on the user's computer.
+- **No outside requests.** Libraries are served from `lib/`, so the tool works offline and ontology content stays on the user's computer. The `@context` is written in full in every file, never as a web address, so nothing needs to be fetched to read a file.
 - **Safe text.** Names, descriptions and labels are always shown as text, never as HTML.
 - **Repeatable layout.** Hierarchy is calculated first and supplies the starting positions for Network, which avoids random starts.
 
@@ -189,8 +223,8 @@ tests/              model tests run in Node, and the 500-node test file; not nee
 The first version is complete when all of these pass.
 
 1. Opening the example file shows four nodes and four labelled connections, with Living thing at the top and no overlaps.
-2. Opening and saving a file that follows the saved formatting, without edits, produces an identical file.
-3. A saved file contains only the fields in the data model, even after nodes have been dragged.
+2. Opening and saving a file that follows the saved formatting, including the standard `@context`, without edits, produces an identical file.
+3. A saved file contains only the standard `@context`, each node's `@id` and the fields in the data model, even after nodes have been dragged.
 4. Renaming Animal to Creature updates the connections from Dog and Person, and one undo reverses all of it.
 5. Deleting Animal removes the node and its three connections, and one undo restores them.
 6. Adding a second node called "dog" is refused with a clear message.
@@ -200,3 +234,5 @@ The first version is complete when all of these pass.
 10. Copying the folder to a static host is enough to run the tool.
 11. A test file of 500 nodes and 1,000 connections meets the speed target.
 12. A name containing `<script>` appears as those characters and runs nothing.
+13. The example file, and any file the tool saves, is valid JSON-LD: a standard JSON-LD processor reads it without errors and without fetching anything, gives each node's name as `rdfs:label` and its description as `rdfs:comment`, and links each connection to its target node's `@id`.
+14. A file in the earlier plain-JSON format, without `@context`, is refused with a message saying it is not in this tool's JSON-LD format, and the current graph stays open.

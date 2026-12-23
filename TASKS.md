@@ -30,7 +30,7 @@ Status: Done (23 December 2026). 40 model tests pass with `node --test`. The pag
 
 ## Task 2: File checks that refuse a file
 
-Status: Not started
+Status: Done (23 December 2026). Every Task 2 check passed in testing, including 30,000 fuzzed inputs comparing the line scanner with `JSON.parse`. Code review: nothing to fix. `node --test` gives 112 of 113: "animals.json matches the example in the spec" fails because the spec's example is now JSON-LD. Task 2b fixes this.
 
 - **User can:** nothing new in the page yet. The model refuses bad files with clear messages.
 - **Spec:** Data model and file format (field table rules); "Checks when a file opens", row 1.
@@ -48,6 +48,29 @@ Status: Not started
   - Delete the fragile word-search test in `tests/task1.test.js` ("model.js source mentions no browser objects"). The bare-VM test already covers it.
 - **UX design:** No. **Very small:** No.
 
+## Task 2b: JSON-LD file format
+
+Status: In progress. Added 23 December 2026, when the user chose JSON-LD with each node's `@id` worked out from its name.
+
+- **User can:** nothing new in the page. Every file the model writes is valid JSON-LD, and only files in this format open.
+- **Spec:** Purpose and scope; Data model and file format (file paragraph, field table, example, "Web addresses", connection rules); "Checks when a file opens", rows 1 to 5 and the last row; Opening and saving files, bullets 3 and 5; Technical design ("No outside requests").
+- **Checks:**
+  - `animals.json` is replaced with the spec's new example, and it round-trips byte for byte (model half of AC 2).
+  - The empty ontology is written with the standard `@context`.
+  - Node references follow "Web addresses": `#` plus `encodeURIComponent(name)`, both for `@id` and `to`. Tricky names give back the same name: spaces, `#`, `%`, `/`, `:`, `<script>`, emoji.
+  - A file without `@context` is refused with the agreed message, and nothing changes (AC 14).
+  - A `to` that doesn't start with `#`, or can't be decoded, is refused, naming the node and connection.
+  - A name with an unpaired surrogate is refused.
+  - A different `@context` gives a warning, is reported as changed, and is written with the standard context.
+  - A missing or mismatched node `@id` gives a warning, is reported as changed, and is rewritten from the name.
+  - A `to` that is valid but not encoded the standard way is accepted, reported as changed and rewritten.
+  - All Task 1 and Task 2 checks still pass in the new format.
+  - The `@context` check comes before any node check, so a plain-JSON file always gets the "not in this tool's JSON-LD format" message.
+  - Messages that show the old format are rewritten for JSON-LD: in `model.js`, the not-ontology and nodes messages and the connection and `to` messages (`"#Animal"`, "reference" rather than "name").
+  - AC 13: the files the model writes are valid JSON-LD with the expected triples. They are checked in the tests with jsonld.js, a test-only library in `tests/` that is never shipped with the tool and never fetches anything. The user approved downloading it on 23 December 2026.
+  - `nameKey` also applies Unicode NFC, so "Café" with a composed é and "Café" with e plus a combining accent are duplicates. Names are still saved exactly as typed.
+- **UX design:** No. **Very small:** No.
+
 ## Task 3: File checks that open a file with warnings
 
 Status: Not started
@@ -57,7 +80,9 @@ Status: Not started
 - **Checks:** Node tests cover each of these cases.
   - Each connection to a missing node is listed, giving its source, target and label. While any are listed, the model reports that saving is blocked (model half of AC 7).
   - An exact repeat (same source, target and label) is reduced to one copy, and the repeat is reported.
-  - Unknown fields at any level are named in a warning, and they are absent from the saved output (model half of AC 3).
+  - Unknown fields at any level are named in a warning, and they are absent from the saved output (model half of AC 3). This includes JSON-LD keywords such as `@type` and `@graph`, but not `@context` or a node's `@id`.
+  - Labels are trimmed before repeats are looked for, so "is a" and "is a " count as a repeat.
+  - A file whose labels were trimmed opens as changed, with a warning saying how many labels had spaces removed.
   - A self-loop such as Person "knows" Person opens with no warning.
   - Two connections between the same nodes with different labels are both kept.
 - **UX design:** No. **Very small:** No.
@@ -350,6 +375,7 @@ Status: Not started
   - **Manual check (AC 9):** in current Chrome, Edge, Firefox and Safari on desktop, download a file, upload it again, and confirm the nodes, descriptions, connections and labels are the same.
   - **Manual check (AC 10):** copy the folder unchanged to a static host and confirm the tool runs. Confirm in the network panel that no outside requests are made.
   - Rerun the AC 12 check in every place where text appears: graph, panel, search, messages and suggestions.
+  - Recheck AC 13 on a file saved from the page after edits, including a rename.
   - All automated model tests pass. AC 1 to 8 are rerun once in the page.
 - **UX design:** No. **Very small:** No.
 
@@ -371,6 +397,8 @@ Status: Not started
 | 10 | Task 24 (manual) |
 | 11 | Task 23 (manual) |
 | 12 | Tasks 8, 13, 17 and 20, with a full sweep in Task 24 |
+| 13 | Task 2b (model), Task 24 (file saved from the page) |
+| 14 | Task 2b (model), Task 8 (message in the page) |
 
 **Acceptance criteria not covered by any task:** none.
 
