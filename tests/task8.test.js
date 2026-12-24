@@ -407,9 +407,9 @@ test('T8: app.js never uses names in Cytoscape selectors or builds HTML', () => 
   // The only selector used is the fixed rank filter.
   const selectors = [...APP_SRC.matchAll(/\.(?:nodes|edges|elements)\(\s*'([^']*)'\s*\)/g)].map(m => m[1]);
   assert.deepStrictEqual(selectors, ['[?rank]']);
-  // Zoom, pan, dragging and selection are off.
+  // Dragging and selection are off (Task 11 turns zoom and pan on).
   for (const opt of ['autounselectify: true', 'boxSelectionEnabled: false', 'autoungrabify: true',
-    'userZoomingEnabled: false', 'userPanningEnabled: false']) {
+    'userZoomingEnabled: true', 'userPanningEnabled: true']) {
     assert.ok(APP_SRC.includes(opt), opt);
   }
 });
@@ -472,7 +472,7 @@ function fakeCytoscape(log) {
     });
     const coll = arr => ({
       arr, length: arr.length,
-      union(o) { return coll(arr.concat(o.arr)); },
+      union(o) { return coll(arr.concat(o.arr)); }, addClass() { return this; }, removeClass() { return this; },
       map(fn) { return arr.map(e => fn(wrap(e))); },
       remove() { edges = edges.filter(e => !arr.includes(e)); nodes = nodes.filter(n => !arr.includes(n)); },
       layout(o) {
@@ -490,6 +490,7 @@ function fakeCytoscape(log) {
       log.styles[e.data.id] = st;
       log.styleSteps.push([e.data.id, inGraph() ? 'in graph' : 'removed']);
     };
+    const view = { min: 1e-50, max: 1e50 }; // Task 11
     const cy = {
       batch(fn) { log.batches++; fn(); },
       elements() { return { length: nodes.length + edges.length, remove() { nodes = []; edges = []; log.styles = {}; } }; },
@@ -517,6 +518,10 @@ function fakeCytoscape(log) {
       fit() { log.fits++; zoom = log.fitZoom; },
       zoom(z) { if (z === undefined) return zoom; zoom = z; log.zooms.push(z); return cy; },
       center() { log.centers++; },
+      // Task 11: the view calls (zoom limits, pan, size) and the label classes.
+      minZoom(v) { if (v === undefined) return view.min; view.min = v; return cy; },
+      maxZoom(v) { if (v === undefined) return view.max; view.max = v; return cy; },
+      pan() { return { x: 0, y: 0 }; }, panBy() {}, viewport() {}, width() { return log.size ? log.size.w : 800; }, height() { return log.size ? log.size.h : 600; },
       resize() { log.resizes++; },
       destroy() { log.destroys++; log.handlers = {}; log.styles = {}; nodes = []; edges = []; },
       get nodeList() { return nodes; },
@@ -651,8 +656,9 @@ test('T8 page: Upload opens the picker; choosing animals.json opens and draws it
   assert.strictEqual(o.autounselectify, true);
   assert.strictEqual(o.autoungrabify, true);
   assert.strictEqual(o.boxSelectionEnabled, false);
-  assert.strictEqual(o.userZoomingEnabled, false);
-  assert.strictEqual(o.userPanningEnabled, false);
+  // Task 11: zoom and pan are on.
+  assert.strictEqual(o.userZoomingEnabled, true);
+  assert.strictEqual(o.userPanningEnabled, true);
   assert.strictEqual(p.log.cy.nodeList.length, 4);
   assert.strictEqual(p.log.cy.edgeList.length, 4);
   assert.strictEqual(p.log.layouts.length, 1);
@@ -917,9 +923,13 @@ test('T8 page: a big graph is fitted without the 1.25 cap', async () => {
   assert.deepStrictEqual(p.log.zooms, []);
   assert.strictEqual(p.log.centers, 0);
   // A resize of the graph's box refits it, without calling cy.resize()
-  // (which would fire "resize" again).
+  // (which would fire "resize" again). Task 11: only when the size really
+  // changes.
   const fits = p.log.fits;
   const resizes = p.log.resizes;
+  p.log.handlers.resize[0]();
+  assert.strictEqual(p.log.fits, fits, 'same size: no refit');
+  p.log.size = { w: 900, h: 500 };
   p.log.handlers.resize[0]();
   assert.strictEqual(p.log.fits, fits + 1);
   assert.strictEqual(p.log.resizes, resizes);

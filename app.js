@@ -1558,6 +1558,110 @@
     return { target: 'group', group: Math.min(at, a.length - 1), row: -1 };
   }
 
+  // ------------------------------------------------------------ zoom helpers
+
+  // Below this size on screen (px) text is too small to read and is hidden.
+  var MIN_READABLE_PX = 8;
+  var NAMES_HIDDEN_BELOW = MIN_READABLE_PX / GRAPH_FONT_SIZE; // about 0.571
+  var EDGE_LABELS_HIDDEN_BELOW = MIN_READABLE_PX / EDGE_FONT_SIZE; // about 0.667
+  var HIDDEN_FONT_SIZE = 1000; // a min-zoomed-font-size no label reaches
+  var ZOOM_MAX = 3;
+  var ZOOM_STEP = 1.25; // one press of a zoom button or key
+  var ZOOM_EPSILON = 1e-9; // relative; zooms this close count as equal
+
+  /*
+   * labelVisibility(zoom) -> { names, edgeLabels }: true for each kind of
+   * text that is hidden at that zoom, because it would be drawn smaller
+   * than MIN_READABLE_PX on screen. A zoom that is not a finite number
+   * hides nothing.
+   */
+  function labelVisibility(zoom) {
+    if (typeof zoom !== 'number' || !isFinite(zoom)) return { names: false, edgeLabels: false };
+    return { names: zoom < NAMES_HIDDEN_BELOW, edgeLabels: zoom < EDGE_LABELS_HIDDEN_BELOW };
+  }
+
+  // zoomNoteText(hidden) -> the note under the graph for labelVisibility's
+  // result ('' when everything can be read).
+  function zoomNoteText(hidden) {
+    var h = hidden || {};
+    if (h.names) return 'Names and labels hidden at this zoom. Zoom in to read them.';
+    if (h.edgeLabels) return 'Connection labels hidden at this zoom. Zoom in to read them.';
+    return '';
+  }
+
+  /*
+   * zoomLimits(fitZoom) -> { min, max }: how far the view may zoom, given
+   * the zoom that fits the whole graph. min is the smaller of 0.5 and half
+   * the fit zoom, so Fit to screen always shows every node; max is
+   * ZOOM_MAX. A fit zoom that is not a positive number gives min 0.5.
+   */
+  function zoomLimits(fitZoom) {
+    var fit = (typeof fitZoom === 'number' && isFinite(fitZoom) && fitZoom > 0) ? fitZoom : 1;
+    return { min: Math.min(0.5, fit / 2), max: ZOOM_MAX };
+  }
+
+  /*
+   * zoomStep(zoom, direction, limits) -> the zoom after one press of a
+   * zoom button or key (direction 'in' or 'out': x or / ZOOM_STEP), kept
+   * within limits ({ min, max }), or null when that changes nothing (the
+   * view is already at the limit).
+   */
+  function zoomStep(zoom, direction, limits) {
+    if (typeof zoom !== 'number' || !isFinite(zoom) || zoom <= 0) return null;
+    var next = direction === 'in' ? zoom * ZOOM_STEP : direction === 'out' ? zoom / ZOOM_STEP : zoom;
+    next = Math.min(limits.max, Math.max(limits.min, next));
+    if (Math.abs(next - zoom) <= zoom * ZOOM_EPSILON) return null;
+    return next;
+  }
+
+  // zoomAtLimits(zoom, limits) -> { out, in }: true when that zoom button
+  // can go no further.
+  function zoomAtLimits(zoom, limits) {
+    return {
+      out: zoom <= limits.min * (1 + ZOOM_EPSILON),
+      in: zoom >= limits.max * (1 - ZOOM_EPSILON)
+    };
+  }
+
+  /*
+   * resizePan(oldSize, newSize) -> { x, y }: how far to pan so the point at
+   * the centre of the graph area stays there when it changes from oldSize
+   * to newSize ({ w, h } in px): half the change. null when the size has
+   * not changed (Cytoscape also reports a "resize" when an attribute of the
+   * graph's box changes) or either size is unknown.
+   */
+  function resizePan(oldSize, newSize) {
+    function ok(s) { return s && isFinite(s.w) && isFinite(s.h); }
+    if (!ok(oldSize) || !ok(newSize)) return null;
+    if (oldSize.w === newSize.w && oldSize.h === newSize.h) return null;
+    return { x: (newSize.w - oldSize.w) / 2, y: (newSize.h - oldSize.h) / 2 };
+  }
+
+  /*
+   * zoomKey(e) -> 'in' for + or =, 'out' for - (or the minus sign), 'fit'
+   * for 0, else null. Never with Ctrl, Cmd or Alt held (Ctrl/Cmd with these
+   * keys zooms the browser's page), while an input method is composing, or
+   * when the key goes to a text field (INPUT, TEXTAREA, SELECT or editable
+   * content). Shift is allowed (+ is Shift+= on many keyboards), and so
+   * are a held key's repeats. Never throws.
+   */
+  function zoomKey(e) {
+    try {
+      if (!e || e.ctrlKey || e.metaKey || e.altKey) return null;
+      if (e.isComposing || e.keyCode === 229) return null;
+      var t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable === true)) return null;
+      switch (e.key) {
+        case '+': case '=': return 'in';
+        case '-': case '\u2212': return 'out';
+        case '0': return 'fit';
+        default: return null;
+      }
+    } catch (err) {
+      return null;
+    }
+  }
+
   // ------------------------------------------------------- graph settings
 
   var GRAPH_STYLE = [
@@ -1638,8 +1742,39 @@
       style: {
         'control-point-step-size': 80
       }
+    },
+    {
+      // Labels too small to read (see labelVisibility). Cytoscape draws a
+      // label only when its font size on screen reaches min-zoomed-font-size,
+      // so a size no label reaches hides the text and its white box, while
+      // the element's size (and so the fit) stays the same. Classes rather
+      // than a plain min-zoomed-font-size, whose result depends on the
+      // screen's pixel ratio. routeStyle never sets this property.
+      selector: 'node.names-hidden',
+      style: {
+        'min-zoomed-font-size': HIDDEN_FONT_SIZE
+      }
+    },
+    {
+      selector: 'edge.edge-labels-hidden',
+      style: {
+        'min-zoomed-font-size': HIDDEN_FONT_SIZE
+      }
     }
   ];
+
+  // Zoom, pan, dragging and selection. Wheel and pinch zoom and drag pans
+  // (Cytoscape's own wheel speed: a custom wheelSensitivity makes it warn).
+  // Nodes can't be grabbed, so dragging on a node pans too; selection
+  // waits for Task 13 and dragging nodes for Task 19.
+  var GRAPH_OPTIONS = {
+    autounselectify: true,
+    boxSelectionEnabled: false,
+    autoungrabify: true,
+    userZoomingEnabled: true,
+    userPanningEnabled: true,
+    maxZoom: ZOOM_MAX
+  };
 
   // Hierarchy: dagre, general concepts at the top (an "is a" connection
   // points up). No randomness, so the same file gives the same arrangement.
@@ -1717,7 +1852,15 @@
         undoMessage: undoMessage,
         undoShortcut: undoShortcut,
         focusAfterSettle: focusAfterSettle,
+        labelVisibility: labelVisibility,
+        zoomNoteText: zoomNoteText,
+        zoomLimits: zoomLimits,
+        zoomStep: zoomStep,
+        zoomAtLimits: zoomAtLimits,
+        resizePan: resizePan,
+        zoomKey: zoomKey,
         GRAPH_STYLE: GRAPH_STYLE,
+        GRAPH_OPTIONS: GRAPH_OPTIONS,
         HIERARCHY_LAYOUT: HIERARCHY_LAYOUT,
         MAX_FILE_BYTES: MAX_FILE_BYTES
       };
@@ -1738,7 +1881,9 @@
     drawnKey: null, // what the drawn elements are made of (graphKey); null while drawing
     problemsDoc: null, // the doc the problems list was built from
     problemsScrollReset: true, // the next build of the list scrolls it to the top
-    problemGroups: [] // the list as built: [{ to, buttons: [first button, ...], removes: [button] }]
+    problemGroups: [], // the list as built: [{ to, buttons: [first button, ...], removes: [button] }]
+    viewMoved: false, // the user has zoomed or panned since the last fit (gestures, zoom buttons or keys)
+    savedView: null // { zoom, pan } of the graph before its last redraw, kept while the view is moved
   };
 
   var el = {
@@ -1764,7 +1909,12 @@
     problemsHeading: document.getElementById('problems-heading'),
     problemsIntro: document.getElementById('problems-intro'),
     problemsList: document.getElementById('problems-list'),
-    downloadNote: document.getElementById('download-note')
+    downloadNote: document.getElementById('download-note'),
+    zoomNote: document.getElementById('zoom-note'),
+    viewControls: document.getElementById('view-controls'),
+    btnZoomOut: document.getElementById('btn-zoom-out'),
+    btnZoomIn: document.getElementById('btn-zoom-in'),
+    btnFit: document.getElementById('btn-fit')
   };
 
   var platformName = typeof navigator === 'undefined' ? '' :
@@ -1869,50 +2019,192 @@
    *   - an exception thrown in a layout's stop callback is not caught by
    *     Cytoscape: it comes out of layout.run() (checked in Chrome), so a
    *     failure while drawing the edges reaches finishOpen, which puts the
-   *     previous ontology back.
+   *     previous ontology back;
+   *   - (Task 11) a label is not drawn at all while its font size times
+   *     the zoom (rounded up to a power of two, times the pixel ratio) is
+   *     below min-zoomed-font-size, and that property does not change an
+   *     element's bounds (the label-hiding classes);
+   *   - cy.fit() stops at minZoom and maxZoom (fitGraph lowers minZoom
+   *     first), and cy.viewport() ignores a zoom outside them (syncGraph
+   *     keeps a saved zoom inside);
+   *   - only edges are pannable by default (syncGraph adds nodes with
+   *     pannable: true); "scrollzoom", "pinchzoom" and "dragpan" are
+   *     emitted only for the user's gestures, not for a plain click.
    */
 
   // Creates the Cytoscape instance when it is needed (so the page starts
-  // without drawing anything), with its resize listener. Returns null if
-  // the library is missing.
-  function ensureGraph() {
+  // without drawing anything), with its listeners. Returns null if the
+  // library is missing. With hasNodes false (an empty graph) the user can't
+  // zoom or pan it, so there is no stray view to keep for the next graph;
+  // every redraw makes a new instance, so they come back with the nodes.
+  function ensureGraph(hasNodes) {
     if (cy) return cy;
     if (typeof window.cytoscape !== 'function') {
       showMessage('The graph library in lib/ could not be loaded.', { error: true });
       return null;
     }
-    // Zoom, pan, dragging and selection stay off until later tasks.
-    cy = window.cytoscape({
+    cy = window.cytoscape(Object.assign({
       container: el.graph,
       elements: [],
-      style: GRAPH_STYLE,
-      autounselectify: true,
-      boxSelectionEnabled: false,
-      autoungrabify: true,
-      userZoomingEnabled: false,
-      userPanningEnabled: false
+      style: GRAPH_STYLE
+    }, GRAPH_OPTIONS, hasNodes ? {} : { userZoomingEnabled: false, userPanningEnabled: false }));
+    labelsHidden = null; // a new instance has no label classes yet
+    lastSize = graphSize();
+    // Only the user's own gestures move the view; Fit, an open and New
+    // put it back (see state.viewMoved). Only a view that is shown counts:
+    // a gesture on an empty graph has nothing to keep.
+    cy.on('scrollzoom pinchzoom dragpan', function () {
+      if (viewShown()) state.viewMoved = true;
     });
     // Cytoscape watches its box and fires "resize" when the window, the
-    // message line or the changes notice changes its size; the graph is
-    // fitted again each time. Task 11 must stop refitting here once the
-    // user has zoomed or panned. Note that Cytoscape also fires "resize"
-    // when an attribute of #graph changes, and renderStatus sets its
-    // aria-label on every render, so Task 11 must not treat every resize
-    // as a real change of size. (The Node tests' stand-in has no events.)
-    if (typeof cy.on === 'function') cy.on('resize', fitGraph);
+    // message line or the changes notice changes its size, and also when
+    // an attribute of #graph changes (renderStatus sets its aria-label on
+    // every render), so onGraphResize checks that the size really changed.
+    cy.on('resize', onGraphResize);
+    // Labels hide and show as the zoom crosses the readable size; this
+    // does real work only when it does (see applyLabelVisibility).
+    cy.on('zoom', applyLabelVisibility);
     return cy;
   }
 
-  // Fits the whole graph in view, but never zooms in past MAX_FIT_ZOOM, so
-  // a small graph is not drawn huge. Never calls cy.resize(), which fires
-  // "resize" and would call this again.
+  // The graph area's size in px, as Cytoscape sees it.
+  function graphSize() {
+    return { w: cy.width(), h: cy.height() };
+  }
+
+  // The size last seen by onGraphResize (or when the instance was made).
+  var lastSize = null;
+
+  // When the graph area really changes size: refit if the user hasn't
+  // moved the view, else pan so the same point stays in the centre.
+  function onGraphResize() {
+    var size = graphSize();
+    var d = resizePan(lastSize, size);
+    lastSize = size;
+    if (!d || state.drawnKey === null) return; // no change, or still drawing
+    if (state.viewMoved) {
+      cy.panBy(d);
+    } else {
+      fitGraph();
+      applyLabelVisibility();
+    }
+  }
+
+  /*
+   * Fits the whole graph in view, but never zooms in past MAX_FIT_ZOOM, so
+   * a small graph is not drawn huge, and sets the zoom limits from that fit
+   * (zoomLimits). Cytoscape's fit stops at minZoom, so that is lowered
+   * first. Never calls cy.resize(), which fires "resize" and would call
+   * this again.
+   */
   function fitGraph() {
     if (cy.elements().length === 0) return;
+    cy.minZoom(1e-50); // Cytoscape's own lowest zoom
     cy.fit(undefined, FIT_PADDING);
     if (cy.zoom() > MAX_FIT_ZOOM) {
       cy.zoom(MAX_FIT_ZOOM);
       cy.center();
     }
+    cy.minZoom(zoomLimits(cy.zoom()).min);
+  }
+
+  // True when the graph is drawn and has nodes, so the view controls show.
+  function viewShown() {
+    return !!cy && state.drawnKey !== null && !!state.drawnDoc && state.drawnDoc.nodes.length > 0;
+  }
+
+  // The current zoom and pan, to put back after a redraw.
+  function captureView() {
+    var pan = cy.pan();
+    return { zoom: cy.zoom(), pan: { x: pan.x, y: pan.y } };
+  }
+
+  // "Fit to screen" and the 0 key. Like the keys, nothing happens while a
+  // file is opening.
+  function onFit() {
+    if (busyNow || !viewShown()) return;
+    state.viewMoved = false;
+    fitGraph();
+    applyLabelVisibility();
+  }
+
+  // The zoom buttons and keys: one step in or out about the centre of the
+  // graph area. Nothing happens at a limit or while a file is opening.
+  function zoomView(direction) {
+    if (busyNow || !viewShown()) return;
+    var next = zoomStep(cy.zoom(), direction, { min: cy.minZoom(), max: cy.maxZoom() });
+    if (next === null) return;
+    state.viewMoved = true;
+    var size = graphSize();
+    cy.zoom({ level: next, renderedPosition: { x: size.w / 2, y: size.h / 2 } });
+    applyLabelVisibility();
+  }
+
+  // The label classes on the current instance ({ names, edgeLabels }, as
+  // labelVisibility gives), or null when it has none.
+  var labelsHidden = null;
+
+  /*
+   * Hides or shows the node names and connection labels for the current
+   * zoom (labelVisibility), and updates the note under the graph and the
+   * zoom buttons. The classes change, in one batch, only when the zoom
+   * crosses a threshold, so this is cheap on every zoom event. Does
+   * nothing while the graph is being drawn.
+   */
+  function applyLabelVisibility() {
+    if (!viewShown()) return;
+    var now = labelVisibility(cy.zoom());
+    var was = labelsHidden || { names: false, edgeLabels: false };
+    if (now.names !== was.names || now.edgeLabels !== was.edgeLabels) {
+      inBatch(function () {
+        if (now.names !== was.names) {
+          if (now.names) cy.nodes().addClass('names-hidden');
+          else cy.nodes().removeClass('names-hidden');
+        }
+        if (now.edgeLabels !== was.edgeLabels) {
+          if (now.edgeLabels) cy.edges().addClass('edge-labels-hidden');
+          else cy.edges().removeClass('edge-labels-hidden');
+        }
+      });
+    }
+    labelsHidden = now;
+    setZoomNote(zoomNoteText(now));
+    renderZoomButtons();
+  }
+
+  // Sets an attribute only when it changes (null removes it).
+  function setAttr(node, name, value) {
+    if (node.getAttribute(name) === value) return;
+    if (value === null) node.removeAttribute(name);
+    else node.setAttribute(name, value);
+  }
+
+  function setZoomNote(text) {
+    if (el.zoomNote && el.zoomNote.textContent !== text) el.zoomNote.textContent = text;
+  }
+
+  // At a zoom limit, its button says so and does nothing (aria-disabled,
+  // not disabled, so it keeps focus and its tooltip).
+  function renderZoomButtons() {
+    if (!el.btnZoomOut || !el.btnZoomIn) return;
+    var at = zoomAtLimits(cy.zoom(), { min: cy.minZoom(), max: cy.maxZoom() });
+    setAttr(el.btnZoomOut, 'aria-disabled', at.out ? 'true' : null);
+    setAttr(el.btnZoomIn, 'aria-disabled', at.in ? 'true' : null);
+    var outTitle = at.out ? 'Zoomed out as far as it goes' : 'Zoom out (\u2212)';
+    var inTitle = at.in ? 'Zoomed in as far as it goes' : 'Zoom in (+)';
+    if (el.btnZoomOut.title !== outTitle) el.btnZoomOut.title = outTitle;
+    if (el.btnZoomIn.title !== inTitle) el.btnZoomIn.title = inTitle;
+  }
+
+  // Shows the view controls only when there is a graph to move, with the
+  // labels, note and buttons to match.
+  function renderView() {
+    var shown = viewShown();
+    if (el.viewControls) el.viewControls.hidden = !shown;
+    // The grab cursor (style.css) only when there is a graph to drag.
+    setAttr(el.graph, 'data-movable', shown ? 'true' : null);
+    if (shown) applyLabelVisibility();
+    else setZoomNote('');
   }
 
   // Runs fn inside cy.batch. Cytoscape's batch does not end its batch if
@@ -1999,6 +2291,8 @@
   // an empty doc gives an empty graph). Task 14 must diff the graph for
   // edits, keeping element ids, and recreate it only when a file opens or
   // on New. Throws if the graph library fails; the caller puts things back.
+  // If the user has moved the view, the redrawn graph keeps its zoom and
+  // pan; otherwise it is fitted.
   function syncGraph(doc) {
     if (doc === state.drawnDoc) return;
     if (doc.nodes.length === 0 && !cy) {
@@ -2013,13 +2307,18 @@
       state.drawnDoc = doc;
       return;
     }
+    // The view to put back. A half-drawn graph (drawnKey null after a
+    // failure) has no view worth keeping, so the one saved before stays.
+    if (cy && state.drawnKey !== null) state.savedView = captureView();
     state.drawnDoc = null; // until the drawing is finished
     state.drawnKey = null;
     destroyGraph();
-    if (!ensureGraph()) return;
+    if (!ensureGraph(elements.nodes.length > 0)) return;
     // The other edges are drawn once the layout is done (drawRoutedEdges).
     inBatch(function () {
-      cy.add(elements.nodes);
+      // Nodes can't be grabbed, and dragging on one pans the view as on
+      // empty space (Cytoscape makes only edges pannable by default).
+      cy.add(elements.nodes.map(function (n) { return Object.assign({ pannable: true }, n); }));
       cy.add(elements.edges.filter(function (e) { return e.data.rank; }));
     });
     var edgesDrawn = false;
@@ -2046,10 +2345,33 @@
         cy.add(elements.edges);
       });
     }
+    // The box may have changed since Cytoscape last looked. Done while
+    // drawnKey is still null, so onGraphResize only notes the size (and
+    // the zoom events below leave the labels to renderView).
+    cy.resize();
+    if (elements.nodes.length === 0) {
+      // Nothing left to look at: the next graph starts fitted.
+      state.viewMoved = false;
+      state.savedView = null;
+    }
+    fitGraph(); // also sets the zoom limits
+    if (state.viewMoved && state.savedView) {
+      var v = state.savedView;
+      var zoom = Math.min(cy.maxZoom(), Math.max(cy.minZoom(), v.zoom));
+      var pan = { x: v.pan.x, y: v.pan.y };
+      if (zoom !== v.zoom) {
+        // The zoom was brought inside the new limits: keep the point that
+        // was in the centre of the graph area there.
+        var size = graphSize();
+        var cx = (size.w / 2 - v.pan.x) / v.zoom;
+        var cyy = (size.h / 2 - v.pan.y) / v.zoom;
+        pan = { x: size.w / 2 - cx * zoom, y: size.h / 2 - cyy * zoom };
+      }
+      cy.viewport({ zoom: zoom, pan: pan });
+    }
     state.drawnDoc = doc;
     state.drawnKey = key;
-    cy.resize(); // the box may have changed since Cytoscape last looked
-    fitGraph();
+    // renderView then sets the label classes for this zoom.
   }
 
   // ------------------------------------------------------- changes notice
@@ -2361,7 +2683,7 @@
 
   // ------------------------------------------------------------- opening
 
-  // Shared by New and Upload. Later tasks also reset the view state here.
+  // Shared by New and Upload. Later tasks also reset more view state here.
   // The file name box always shows the new name, even if something was
   // being typed in it.
   function openDoc(doc, fileName, unsaved) {
@@ -2369,6 +2691,8 @@
     state.fileName = fileName;
     state.rankLabel = DEFAULT_RANK_LABEL;
     state.drawnKey = null; // a file always gets a new drawing
+    state.viewMoved = false; // and starts fitted
+    state.savedView = null;
     state.problemsScrollReset = true;
     resetFileNameBox();
     render();
@@ -2467,14 +2791,21 @@
       showMessage(refusedMessage(name, r.error), { error: true });
       return;
     }
-    var before = { history: state.history, fileName: state.fileName, rankLabel: state.rankLabel };
+    var before = {
+      history: state.history, fileName: state.fileName, rankLabel: state.rankLabel,
+      viewMoved: state.viewMoved,
+      savedView: (cy && state.drawnKey !== null) ? captureView() : state.savedView
+    };
     try {
       openDoc(r.doc, name, r.changed);
     } catch (e) {
-      // The graph library failed: put the previous ontology back.
+      // The graph library failed: put the previous ontology back, with
+      // its view.
       state.history = before.history;
       state.fileName = before.fileName;
       state.rankLabel = before.rankLabel;
+      state.viewMoved = before.viewMoved;
+      state.savedView = before.savedView;
       showMessage(drawFailedMessage(name, !redrawRestored()), { error: true });
       return;
     }
@@ -2727,7 +3058,8 @@
    * Escape puts back the name in use. Ctrl/Cmd+Z undoes the last edit and
    * Ctrl/Cmd+Shift+Z redoes it, once for a held key and not while a file
    * is opening; in the file name box (and any text field) they are left to
-   * the box's own text undo.
+   * the box's own text undo. The keys + (or =), - and 0 zoom in, zoom out
+   * and fit the graph (see zoomKey); a held key repeats.
    */
   function onKeyDown(e) {
     if (isSaveShortcut(e)) {
@@ -2743,6 +3075,15 @@
       // the history anyway), so "Opening…" stays.
       if (e.repeat || busyNow) return;
       onUndoRedo(undoKind);
+      return;
+    }
+    var zoomKind = zoomKey(e);
+    if (zoomKind) {
+      // Not while a file is opening, nor without a graph to move.
+      if (busyNow || !viewShown()) return;
+      e.preventDefault();
+      if (zoomKind === 'fit') onFit();
+      else zoomView(zoomKind);
       return;
     }
     if (e.target !== el.fileName || e.isComposing || e.keyCode === 229) return;
@@ -2812,7 +3153,11 @@
     renderStatus(doc, missing.length);
     // The list first, so it matches the doc even if drawing the graph fails.
     renderProblems(doc, missing);
-    syncGraph(doc);
+    try {
+      syncGraph(doc);
+    } finally {
+      renderView();
+    }
   }
 
   el.btnNew.addEventListener('click', onNew);
@@ -2822,6 +3167,9 @@
   el.fileName.addEventListener('change', onFileNameChange);
   el.fileName.addEventListener('input', onFileNameInput);
   el.btnCloseNotice.addEventListener('click', onCloseNotice);
+  if (el.btnZoomOut) el.btnZoomOut.addEventListener('click', function () { zoomView('out'); });
+  if (el.btnZoomIn) el.btnZoomIn.addEventListener('click', function () { zoomView('in'); });
+  if (el.btnFit) el.btnFit.addEventListener('click', onFit);
   document.addEventListener('dragenter', onDragEnter);
   document.addEventListener('dragover', onDragOver);
   document.addEventListener('dragleave', onDragLeave);

@@ -394,7 +394,7 @@ function boot(opts) {
     const mine = rec.created;
     const alive = () => { if (rec.created !== mine || rec.destroyedIds.includes(mine)) throw new Error('used a destroyed instance'); };
     const wrapEl = x => ({ id: () => x.data.id, data: k => (k === undefined ? x.data : x.data[k]), position: () => x.position || { x: 0, y: 0 } });
-    const coll = arr => ({ arr, length: arr.length, union: other => coll(arr.concat(other.arr)),
+    const coll = arr => ({ arr, length: arr.length, union: other => coll(arr.concat(other.arr)), addClass() { return this; }, removeClass() { return this; },
       map: fn => arr.map(x => fn(wrapEl(x))),
       remove() { alive(); const gone = new Set(arr); rec.nodes = rec.nodes.filter(x => !gone.has(x)); rec.edges = rec.edges.filter(x => !gone.has(x)); },
       layout: lo => ({ run() {
@@ -406,6 +406,7 @@ function boot(opts) {
         }
       } }) });
     let z = 1;
+    const view = { min: 1e-50, max: 1e50 }; // Task 11
     const cy = {
       batch: fn => fn(),
       elements: () => ({ length: rec.nodes.length + rec.edges.length }),
@@ -420,6 +421,11 @@ function boot(opts) {
       },
       edges: sel => coll(sel === '[?rank]' ? rec.edges.filter(x => x.data.rank) : rec.edges),
       fit() {}, zoom(v) { if (v === undefined) return z; z = v; return cy; }, center() {}, resize() {},
+      // Task 11: the view calls (zoom limits, pan, size) and the label classes.
+      minZoom(v) { if (v === undefined) return view.min; view.min = v; return cy; },
+      maxZoom(v) { if (v === undefined) return view.max; view.max = v; return cy; },
+      pan() { return { x: 0, y: 0 }; }, panBy() {}, viewport() {}, width() { return 800; }, height() { return 600; },
+      on() {},
       destroy() { rec.destroys++; rec.destroyedIds.push(mine); rec.nodes = []; rec.edges = []; }
     };
     return cy;

@@ -167,7 +167,8 @@ test('T7-tester: exactly one h1, hidden, "Ontology graph editor"', () => {
 test('T7-tester: controls are New, Upload, Download (+ hidden file input), the file name and the notice; New keeps its tooltip and label', () => {
   const focusable = HTML.match(/<(button|input|select|textarea|a\s[^>]*href|summary|details|iframe)\b|tabindex=|contenteditable/gi) || [];
   // Task 10 adds the problems list's heading (tabindex="-1", focused by script only).
-  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button', '<button', '<button', '<input', '<input', '<button', 'tabindex=', 'tabindex=']);
+  // Task 11 adds the three view buttons under the graph.
+  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button', '<button', '<button', '<input', '<input', '<button', 'tabindex=', '<button', '<button', '<button', 'tabindex=']);
   const b = HTML.match(/<button\b([^>]*)>([\s\S]*?)<\/button>/i);
   assert.strictEqual(b[2].trim(), 'New');
   assert.match(b[1], /title="Start a new, empty ontology"/);

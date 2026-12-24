@@ -336,11 +336,12 @@ function fakeCytoscape(log) {
     const wrap = e => ({ id: () => e.data.id, data: k => e.data[k], position: () => ({ x: 0, y: 0 }) });
     const coll = arr => ({
       arr, length: arr.length,
-      union(o) { return coll(arr.concat(o.arr)); },
+      union(o) { return coll(arr.concat(o.arr)); }, addClass() { return this; }, removeClass() { return this; },
       map(fn) { return arr.map(e => fn(wrap(e))); },
       remove() { inst.edges = inst.edges.filter(e => !arr.includes(e)); },
       layout(o) { return { run() { if (o.stop) o.stop(); } }; }
     });
+    const view = { min: 1e-50, max: 1e50 }; // Task 11
     const cy = {
       batch(fn) { fn(); },
       elements() { return coll(inst.nodes.concat(inst.edges)); },
@@ -357,7 +358,11 @@ function fakeCytoscape(log) {
           }
         };
       },
-      on() {}, fit() {}, zoom(z) { return z === undefined ? 1 : cy; }, center() {}, resize() {}, destroy() {}
+      on() {}, fit() {}, zoom(z) { return z === undefined ? 1 : cy; }, center() {}, resize() {}, destroy() {},
+      // Task 11: the view calls (zoom limits, pan, size) and the label classes.
+      minZoom(v) { if (v === undefined) return view.min; view.min = v; return cy; },
+      maxZoom(v) { if (v === undefined) return view.max; view.max = v; return cy; },
+      pan() { return { x: 0, y: 0 }; }, panBy() {}, viewport() {}, width() { return 800; }, height() { return 600; }
     };
     return cy;
   };

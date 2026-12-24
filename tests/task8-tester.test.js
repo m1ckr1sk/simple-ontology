@@ -437,7 +437,7 @@ function boot(opts) {
   function cytoscape(options) {
     rec.created++;
     rec.options = options;
-    const coll = arr => ({ arr, length: arr.length, union: other => coll(arr.concat(other.arr)),
+    const coll = arr => ({ arr, length: arr.length, union: other => coll(arr.concat(other.arr)), addClass() { return this; }, removeClass() { return this; },
       map: fn => arr.map(x => fn(wrapEl(x))),
       remove() { rec.removes++; const gone = new Set(arr); rec.nodes = rec.nodes.filter(x => !gone.has(x)); rec.edges = rec.edges.filter(x => !gone.has(x)); },
       layout: lo => ({ run() {
@@ -449,6 +449,7 @@ function boot(opts) {
         }
       } }) });
     let z = 1;
+    const view = { min: 1e-50, max: 1e50 }; // Task 11
     const cy = {
       batch: fn => fn(),
       elements: () => ({ length: rec.nodes.length + rec.edges.length, remove() { rec.removes++; rec.nodes = []; rec.edges = []; } }),
@@ -468,6 +469,11 @@ function boot(opts) {
       },
       edges: sel => coll(sel === '[?rank]' ? rec.edges.filter(x => x.data.rank) : sel === undefined ? rec.edges : (() => { throw new Error('unexpected selector ' + sel); })()),
       fit() {}, zoom(v) { if (v === undefined) return z; z = v; return cy; }, center() {}, resize() {},
+      // Task 11: the view calls (zoom limits, pan, size) and the label classes.
+      minZoom(v) { if (v === undefined) return view.min; view.min = v; return cy; },
+      maxZoom(v) { if (v === undefined) return view.max; view.max = v; return cy; },
+      pan() { return { x: 0, y: 0 }; }, panBy() {}, viewport() {}, width() { return 800; }, height() { return 600; },
+      on() {},
       destroy() { rec.destroys++; rec.nodes = []; rec.edges = []; }
     };
     return cy;
@@ -549,10 +555,10 @@ test('T8 tester page: choosing animals.json draws it and keeps focus on Upload',
   assert.strictEqual(p.document.activeElement, p.els['btn-upload']);
   assert.strictEqual(p.rec.nodes.length, 4);
   assert.strictEqual(p.rec.edges.length, 4);
-  // Interaction off until later tasks.
+  // Selection and dragging off until later tasks; zoom and pan on (Task 11).
   const o = p.rec.options;
-  assert.strictEqual(o.userZoomingEnabled, false);
-  assert.strictEqual(o.userPanningEnabled, false);
+  assert.strictEqual(o.userZoomingEnabled, true);
+  assert.strictEqual(o.userPanningEnabled, true);
   assert.strictEqual(o.autoungrabify, true);
   assert.strictEqual(o.autounselectify, true);
   assert.strictEqual(o.boxSelectionEnabled, false);

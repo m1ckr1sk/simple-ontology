@@ -215,6 +215,16 @@ body.is-opening * {
   height: 100%;
 }
 
+/* Dragging pans the view, when there is a graph to move (app.js sets
+   data-movable). */
+#graph[data-movable] {
+  cursor: grab;
+}
+
+#graph[data-movable]:active {
+  cursor: grabbing;
+}
+
 /* Sits over the graph; clicks pass through to the graph below. */
 #graph-empty {
   grid-row: 1;
@@ -245,15 +255,67 @@ body.is-opening * {
   color: var(--text-secondary);
 }
 
-#status-line {
+/* Under the graph: the counts, the zoom note and the view controls, which
+   wrap onto a line of their own when there is no room beside the counts. */
+#graph-footer {
   grid-row: 2;
   grid-column: 1;
-  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
   padding: 0.25rem 1rem 0.5rem;
+  min-width: 0;
+}
+
+#status-line {
+  margin: 0;
+  min-width: 0;
   color: var(--text-secondary);
   /* Wraps rather than cutting off the count of missing nodes. */
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* Says when names or labels are hidden because the view is zoomed out.
+   Plain text, not a live region. */
+#zoom-note {
+  min-width: 0;
+  color: var(--text-secondary);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#zoom-note:empty {
+  display: none;
+}
+
+#view-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+#view-controls[hidden] {
+  display: none;
+}
+
+#view-controls .zoom-button {
+  min-width: 2.75rem;
+  padding: 0;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+/* At a zoom limit: the button stays focusable but does nothing. */
+#view-controls button[aria-disabled="true"] {
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+#view-controls button[aria-disabled="true"]:hover {
+  background: #fff;
 }
 
 /* ---------------------------------------------------------------- drop overlay */

@@ -43,7 +43,15 @@
         <p>No nodes yet</p>
         <p class="graph-empty-hint">Upload a .json file, or drag one onto this page, to open an ontology.</p>
       </div>
-      <p id="status-line">0 nodes, 0 connections</p>
+      <div id="graph-footer">
+        <p id="status-line">0 nodes, 0 connections</p>
+        <span id="zoom-note"></span>
+        <div id="view-controls" role="group" aria-label="View" hidden>
+          <button type="button" id="btn-zoom-out" class="zoom-button" aria-label="Zoom out" title="Zoom out (&#x2212;)" aria-keyshortcuts="-">&#x2212;</button>
+          <button type="button" id="btn-zoom-in" class="zoom-button" aria-label="Zoom in" title="Zoom in (+)" aria-keyshortcuts="Plus =">+</button>
+          <button type="button" id="btn-fit" title="Show the whole graph (0)" aria-keyshortcuts="0">Fit to screen</button>
+        </div>
+      </div>
     </section>
 
     <section id="panel" aria-labelledby="panel-heading">

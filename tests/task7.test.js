@@ -99,10 +99,14 @@ test('T7: the header has exactly three buttons, New, Upload and Download', () =>
   assert.match(buttons[1], /\bid="btn-upload"/);
   assert.match(buttons[2], /\bid="btn-download"/);
   for (const b of buttons) assert.match(b, /\btype="button"/);
-  // Outside the header, only the changes notice's Close button (Task 8).
+  // Outside the header, only the changes notice's Close button (Task 8)
+  // and the view controls under the graph (Task 11).
   const all = [...HTML.matchAll(/<button\b[^>]*>/gi)].map(m => m[0]);
-  assert.strictEqual(all.length, 4, all.join('\n'));
+  assert.strictEqual(all.length, 7, all.join('\n'));
   assert.match(all[3], /\bid="btn-close-notice"/);
+  assert.match(all[4], /\bid="btn-zoom-out"/);
+  assert.match(all[5], /\bid="btn-zoom-in"/);
+  assert.match(all[6], /\bid="btn-fit"/);
 });
 
 test('T7: the page has the required ids', () => {

@@ -255,7 +255,7 @@ The user approved the libraries, which are now in `lib/`. Both were copied uncha
 - `lib/cytoscape.min.js`: Cytoscape.js 3.35.1, MIT. Licence in `lib/LICENSE-cytoscape`.
 - `lib/cytoscape-dagre.min.js` and its `.map` file: cytoscape-dagre 4.1.0, MIT, with dagre v3 built in. Licence in `lib/LICENSE-cytoscape-dagre`.
 
-The Network layout libraries (cytoscape-fcose 2.2.0, cose-base 2.2.0 and layout-base 2.0.1, all MIT) need the user's approval before Task 11. cytoscape-edgehandles needs approval before Task 18.
+The Network layout libraries (cytoscape-fcose 2.2.0, cose-base 2.2.0 and layout-base 2.0.1, all MIT) need the user's approval before Task 12. cytoscape-edgehandles needs approval before Task 18.
 
 **Decisions (user, Task 8):**
 
@@ -400,7 +400,21 @@ Status: Done
 
 ## Task 11: Zoom, pan and Fit to screen
 
-Status: Not started
+Status: Done
+
+**Decisions (user, Task 11):**
+
+- Zoom out and zoom in buttons (− and +) sit next to "Fit to screen", with the keys −, + (or =) and 0. The keys are ignored in text fields and when Ctrl, Cmd or Alt is held.
+- A large file opens fitted, with names hidden and the note "Names and labels hidden at this zoom. Zoom in to read them." under the graph.
+
+**Decisions (lead, from the design):**
+
+- The view controls sit in a row under the graph, to the right of the status counts. They are not in the toolbar or over the graph.
+- The wheel zooms (Cytoscape's default, no custom `wheelSensitivity`) and dragging pans. Two-finger trackpad scrolling also zooms. Keyboard panning waits for Task 22.
+- Labels hide through classes switched when the zoom crosses a threshold, not a fixed `min-zoomed-font-size`, which depends on the screen's pixel ratio. Connection labels hide below 8 px on screen (zoom about 0.67), and node names below 8 px (about 0.57).
+- `state.viewMoved` is set only by the user's gestures and the zoom buttons or keys. Resize refits until the view is moved; after that it keeps the centre. Fit, opening a file and New refit and clear the flag. A redraw after an edit keeps the zoom and pan if the view was moved.
+- The zoom limits are worked out from the fit (min = the smaller of 0.5 and half the fit zoom; max 3), so Fit always shows every node.
+
 
 - **User can:** zoom and pan the graph, press "Fit to screen" to see the whole graph, and find that labels hide when zoomed out too far to read.
 - **Spec:** Reading the graph, item 5.
@@ -409,6 +423,40 @@ Status: Not started
   - Fit to screen shows every node.
   - Labels hide below a readable zoom level and come back when zoomed in.
 - **UX design:** Yes. **Very small:** Yes.
+
+**Results (Task 11):**
+
+- `node --test`: 947 tests, all pass.
+- The tester's browser script passed 99 of 100 checks in each of Chrome 159 and Edge 159, both by file:// and over http. The one failure is the known limit below. Checked:
+  - wheel and Ctrl+wheel zoom (the page itself never zooms);
+  - drag to pan, including from a node (the node doesn't move or get selected);
+  - buttons and keys, including held keys and the cases where keys are ignored;
+  - the zoom limits and `aria-disabled`;
+  - Fit showing every node (animals.json and two 500-node files);
+  - label hiding at the exact thresholds, measured from canvas pixels;
+  - the note, resizing, edit redraws keeping the view, New and open refitting;
+  - the footer at 320, 360, 767 and 1280 px, no console warnings, and no Task 10 regressions.
+- Smoothness in headless Chrome without a GPU on the 500-node files: median frame 16.7 ms. The label class switch takes 3–4 ms.
+- Passed: spec "Reading the graph" item 5 (Chrome and Edge).
+- Fix round 1:
+  - an empty graph has zoom and pan off, and no grab cursor;
+  - a saved zoom brought inside new limits keeps its centre;
+  - the buttons do nothing while a file is opening;
+  - valid `aria-keyshortcuts` values.
+
+**Known limits:**
+
+- When an edit changes the graph area's height (for example, undo brings the problems list back), the view keeps its pan, so the centre shifts by about half the height change (around 15 px). Revisit with Task 14's animated adjust.
+- Two-finger trackpad scrolling zooms rather than pans (Cytoscape's behaviour).
+- A realistic 500-node "is a" tree lays out as one very wide, thin band (fit zoom about 0.01). Fit shows every node, but as a thin line. The cause is the Hierarchy layout, which puts about 300 nodes in its bottom row. Decide in Task 12 or Task 23 whether to change the layout.
+- Moving the view doesn't update the zoom limits, so after a big window shrink the wheel may stop before the whole graph fits. Fit still works.
+- For Task 19: nodes are added with `pannable: true`, so dragging a node pans the view. Node dragging must remove that, together with `autoungrabify`.
+
+**Check by hand:**
+
+- Real trackpad pinch and two-finger scroll in Chrome, Edge, Firefox and Safari; touch pinch on a phone.
+- Ctrl+0, Ctrl+= and Ctrl+wheel over the footer zoom the browser page, not the graph.
+- Smoothness on a typical laptop with a GPU (Task 23), and screen readers.
 
 ## Task 12: Network layout and layout switching
 
@@ -443,6 +491,7 @@ Status: Not started
 Status: Not started
 
 - **Note from Task 10:** basic Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z already work (`undoShortcut` in `onKeyDown`, ignored in text fields and while composing, once for a held key). Task 14 extends `undoMessage` with wording for its edits and extends the focus handling in `onUndoRedo` (and `focusAfterSettle`) to the panel and graph.
+- **Note from Task 11:** labels hide through the classes `names-hidden` (nodes) and `edge-labels-hidden` (edges), switched by `applyLabelVisibility` only when the zoom crosses a threshold (`labelsHidden` records what the current instance has). When the graph is updated instead of recreated, new elements must be given the current label classes. A redraw keeps the zoom and pan while `state.viewMoved` is set (`state.savedView`).
 
 - **User can:** add a node with "+ Node" or by double-clicking empty space, rename a node, and edit a description. Ctrl/Cmd+Z undoes a change and Ctrl/Cmd+Shift+Z redoes it. After each edit the graph adjusts smoothly from its current positions.
 - **Spec:** Editing table rows "Add a node", "Rename a node", "Edit a description", "Undo and redo"; paragraph after the table (errors shown beside the field); Arranging the graph, item 4.
