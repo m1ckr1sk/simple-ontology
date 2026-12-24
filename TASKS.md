@@ -347,7 +347,20 @@ Status: Done. The Task 8 follow-ups are included.
 
 ## Task 10: Settle connections to missing nodes
 
-Status: Not started
+Status: Done
+
+**Decisions (user, Task 10):**
+
+- Basic Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z arrive now and are ignored in text fields. Task 14 extends them.
+- Problems are grouped by missing name: one "Create node" button per group, and one "Remove connection" button per connection.
+
+**Decisions (lead, from the design):**
+
+- The list sits at the top of the side panel (`#problems`), not in a banner, so the graph doesn't resize after each fix.
+- Connections to missing nodes stay undrawn while they are listed.
+- The status line reads like "4 nodes, 5 connections (1 to a missing node)".
+- No model changes. The reason a node can't be created comes from a trial call to `createMissingTarget`.
+- A full graph redraw after each fix is accepted until Task 14.
 
 - **User can:** open a file that has connections to missing nodes, see each problem listed, and settle each one with "Create node" or "Remove connection". Download is refused, with a reason, until every problem is settled.
 - **Spec:** "Checks when a file opens", row 2.
@@ -359,6 +372,31 @@ Status: Not started
   - After every problem is settled, Download works (AC 7).
   - Settling a problem can be undone, which blocks saving again (see decision D6).
 - **UX design:** Yes. **Very small:** No.
+
+**Results (Task 10):**
+
+- `node --test`: 884 tests, all pass (on 3 runs in a row).
+- The tester's browser script passed in Chrome 159 and Edge 159, with the page opened both as a file and over http. It checked AC 7, Create node and Remove connection, Download and Ctrl/Cmd+S refused and then allowed, undo and redo, focus after each fix, and unusual names (bidi, NFC variants, `<script>`). It checked 14 window sizes for overlap, sideways scroll and focus rings. The only failures were the two layout limits below.
+- An injected draw failure after Create, undo or redo puts the earlier state back and shows a message.
+- Passed: AC 7 (page half). Chrome and Edge only.
+- Three fix rounds:
+  - Round 1: a failed redraw now undoes the change; reasons are cached for big files; groups take less height; at 1280×800 only the list scrolls; clearer clash wording; the Dvorak shortcut fixed.
+  - Round 2: focus rings in the scrolling list, the double-failure message wording, all Latin letters excluded from the shortcut key-position fallback, flaky timing tests changed to best of 3.
+  - Round 3: a simpler panel layout (subgrid, plus a breakpoint at 35rem tall); the hidden box now stays hidden on wide screens.
+- After round 3 the user accepted the remaining layout points as known limits. The Task 8 timing limit was raised to 1500 ms and two comments were fixed.
+
+**Known limits (revisit in Task 22):**
+
+- In wide windows 560 to about 650 px tall, the problem list shows only one whole group at a time. The list height jumps when the window crosses 560 px.
+- A very tall group (one missing name with many connections) can't be seen whole in some short windows, such as 1280×560–600, 1366×450 and 667×375, even where it would fit. Nothing overlaps, and everything can be scrolled to.
+- The reason a node can't be created is cached per name. It is worked out again only when the node names change.
+- Long right-to-left names that are cut show the "…" on the left.
+
+**Check by hand:**
+
+- Firefox and Safari (Task 24), and browsers without subgrid (they fall back to a scrolling panel).
+- A screen reader reading the list, the buttons and the messages after a fix.
+- Real input methods, non-Latin keyboard layouts, and Cmd+Z on a Mac.
 
 ## Task 11: Zoom, pan and Fit to screen
 
@@ -398,10 +436,13 @@ Status: Not started
   - The highlight is shown by more than colour alone.
   - A description containing HTML shows as plain text (AC 12, panel part).
 - **UX design:** Yes. **Very small:** No.
+- **Note from Task 10:** the "Connections to missing nodes" list (`#problems`) sits at the top of the panel. Put the node details above it, or let the list collapse, so keyboard users needn't Tab past hundreds of Remove buttons to reach them.
 
 ## Task 14: Add and edit nodes, with undo and redo
 
 Status: Not started
+
+- **Note from Task 10:** basic Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z already work (`undoShortcut` in `onKeyDown`, ignored in text fields and while composing, once for a held key). Task 14 extends `undoMessage` with wording for its edits and extends the focus handling in `onUndoRedo` (and `focusAfterSettle`) to the panel and graph.
 
 - **User can:** add a node with "+ Node" or by double-clicking empty space, rename a node, and edit a description. Ctrl/Cmd+Z undoes a change and Ctrl/Cmd+Shift+Z redoes it. After each edit the graph adjusts smoothly from its current positions.
 - **Spec:** Editing table rows "Add a node", "Rename a node", "Edit a description", "Undo and redo"; paragraph after the table (errors shown beside the field); Arranging the graph, item 4.

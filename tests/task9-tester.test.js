@@ -298,9 +298,9 @@ test('T9 tester: message builders give the agreed wording', () => {
   assert.strictEqual(app.downloadedMessage('a.json', { nodes: [node('A', [['A']])] }),
     'Downloaded a.json: 1 node, 1 connection.' + DL_TAIL + 'a (1).json.');
   assert.strictEqual(app.missingTargetsDownloadMessage('animals.json', 3),
-    'Couldn\'t download animals.json: 3 connections go to nodes that are not in the file. Add those nodes or remove those connections in the file, then upload it again.');
+    'Couldn\'t download animals.json: 3 connections go to nodes that are not in the file. Create those nodes or remove those connections in "Connections to missing nodes".');
   assert.strictEqual(app.missingTargetsDownloadMessage('animals.json', 1),
-    'Couldn\'t download animals.json: 1 connection goes to a node that is not in the file. Add that node or remove that connection in the file, then upload it again.');
+    'Couldn\'t download animals.json: 1 connection goes to a node that is not in the file. Create that node or remove the connection in "Connections to missing nodes".');
   assert.strictEqual(app.badNameDownloadMessage(cf('').error, 'animals.json'),
     'Couldn\'t download. The file name is empty. Fix the file name, or press Escape in it to keep animals.json.');
   assert.strictEqual(app.badNameDownloadMessage(cf('a/b').error, 'animals.json'),
@@ -567,12 +567,12 @@ test('T9 tester page: connections to missing nodes - download refused (plural an
   const p = boot();
   await p.open('animals.json', MISSING3);
   p.els['btn-download'].fire('click');
-  assert.strictEqual(p.msg(), 'Couldn\'t download animals.json: 3 connections go to nodes that are not in the file. Add those nodes or remove those connections in the file, then upload it again.');
+  assert.strictEqual(p.msg(), 'Couldn\'t download animals.json: 3 connections go to nodes that are not in the file. Create those nodes or remove those connections in "Connections to missing nodes".');
   assert.strictEqual(p.isError(), true);
   await p.open('animals.json', MISSING1);
   const e = p.key('s', { ctrlKey: true });
   assert.strictEqual(e.defaultPrevented, true);
-  assert.strictEqual(p.msg(), 'Couldn\'t download animals.json: 1 connection goes to a node that is not in the file. Add that node or remove that connection in the file, then upload it again.');
+  assert.strictEqual(p.msg(), 'Couldn\'t download animals.json: 1 connection goes to a node that is not in the file. Create that node or remove the connection in "Connections to missing nodes".');
   assert.deepStrictEqual(p.dl.clicks, []);
   assert.deepStrictEqual(p.dl.blobs, []);
   assert.strictEqual(p.spy.markSaved, 0);

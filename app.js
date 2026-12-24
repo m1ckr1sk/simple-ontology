@@ -985,13 +985,21 @@
 
   var UNCHANGED = ' The current graph has not changed.';
 
-  function drawFailedMessage(fileName) {
-    return couldNotOpen(fileName) + ' Something went wrong while drawing the graph.' + UNCHANGED;
+  // lost is true when the previous graph could not be drawn again either,
+  // so the message must not say it is unchanged.
+  function drawFailedMessage(fileName, lost) {
+    return couldNotOpen(fileName) + ' Something went wrong while drawing the graph.' + (lost ? '' : UNCHANGED);
   }
 
   // When something fails after the file is already open.
   function shownFailedMessage(fileName) {
     return 'Opened ' + cleanFileName(fileName) + ', but something went wrong while showing it.';
+  }
+
+  // When the graph can't be drawn after an edit, undo or redo, which is
+  // then not made. lost as for drawFailedMessage.
+  function changeFailedMessage(lost) {
+    return 'Couldn\'t make that change. Something went wrong while drawing the graph.' + (lost ? '' : UNCHANGED);
   }
 
   function couldNotOpen(fileName) {
@@ -1047,8 +1055,10 @@
   function missingTargetsSentence(missingCount) {
     if (!(missingCount > 0)) return '';
     return missingCount === 1
-      ? '1 connection goes to a node that is not in the file, so it is not drawn.'
-      : numberFormat.format(missingCount) + ' connections go to nodes that are not in the file, so they are not drawn.';
+      ? '1 connection goes to a node that is not in the file, so it is not drawn. Fix it in "' +
+        PROBLEMS_TITLE + '" before downloading.'
+      : numberFormat.format(missingCount) + ' connections go to nodes that are not in the file, so they are not' +
+        ' drawn. Fix them in "' + PROBLEMS_TITLE + '" before downloading.';
   }
 
   // openedMessage(fileName, doc, missingCount, changed) ->
@@ -1177,8 +1187,8 @@
    * or Alt (so AltGr, which reports Ctrl+Alt on Windows, is excluded, and
    * Ctrl+Shift+S is left to the browser). On a keyboard whose S key types
    * a letter that is not Latin (such as Cyrillic), the key's position
-   * (code "KeyS") is used. Never while an input method is composing text.
-   * Never throws.
+   * (code "KeyS") is used (see isLetterKey). Never while an input method is
+   * composing text. Never throws.
    */
   function isSaveShortcut(e) {
     try {
@@ -1186,12 +1196,23 @@
       // While composing, the key is the input method's; the browser's own
       // save dialog may then open. Accepted.
       if (e.isComposing || e.keyCode === 229) return false;
-      var key = typeof e.key === 'string' ? e.key : '';
-      if (key.toLowerCase() === 's') return true;
-      return !/^[A-Za-z]$/.test(key) && e.code === 'KeyS';
+      return isLetterKey(e, 's');
     } catch (err) {
       return false;
     }
+  }
+
+  /*
+   * isLetterKey(e, letter) -> true when the key types letter (a to z, any
+   * case), or types one letter that is not in the Latin script (such as
+   * Cyrillic "ы" or Greek "ζ") and is in letter's position (code "KeyS" for
+   * "s"). So a key in the S or Z position that types another Latin letter
+   * (Dvorak "o", Turkish "ş", an accented "é") or punctuation does not count.
+   */
+  function isLetterKey(e, letter) {
+    var key = typeof e.key === 'string' ? e.key : '';
+    if (key.toLowerCase() === letter) return true;
+    return /^\p{L}$/u.test(key) && !/\p{Script=Latin}/u.test(key) && e.code === 'Key' + letter.toUpperCase();
   }
 
   // isMacPlatform(platform) -> true on a Mac, iPhone or iPad, where the
@@ -1214,11 +1235,11 @@
   function missingTargetsDownloadMessage(fileName, count) {
     var start = 'Couldn\'t download ' + cleanFileName(fileName) + ': ';
     if (count === 1) {
-      return start + '1 connection goes to a node that is not in the file. Add that node or remove that' +
-        ' connection in the file, then upload it again.';
+      return start + '1 connection goes to a node that is not in the file. Create that node or remove the' +
+        ' connection in "' + PROBLEMS_TITLE + '".';
     }
-    return start + numberFormat.format(count) + ' connections go to nodes that are not in the file. Add those' +
-      ' nodes or remove those connections in the file, then upload it again.';
+    return start + numberFormat.format(count) + ' connections go to nodes that are not in the file. Create those' +
+      ' nodes or remove those connections in "' + PROBLEMS_TITLE + '".';
   }
 
   // Download refused because the name in the box can't be used. error is
@@ -1249,6 +1270,292 @@
     var count = (doc && Array.isArray(doc.nodes)) ? doc.nodes.length : 0;
     if (count === 0) return 'Graph of ' + cleanFileName(fileName) + ': no nodes yet.';
     return 'Graph of ' + cleanFileName(fileName) + ', arranged as a hierarchy: ' + statusText(doc) + '.';
+  }
+
+  // ------------------------------------- connections to missing nodes
+
+  // statusLineText(doc, missingCount) -> "4 nodes, 5 connections (1 to a
+  // missing node)"; just statusText(doc) when nothing is missing.
+  function statusLineText(doc, missingCount) {
+    var text = statusText(doc);
+    if (!(missingCount > 0)) return text;
+    return text + ' (' + numberFormat.format(missingCount) + (missingCount === 1 ? ' to a missing node)' : ' to missing nodes)');
+  }
+
+  /*
+   * groupMissingTargets(missing) -> [{ to, canCreate, rows: [{ from, label }] }]
+   * missing is Model.findMissingTargets's list. One group per missing name
+   * (exact `to`, so "Cat" and "cat" are separate groups), in first-seen
+   * order; rows in file order. Never throws.
+   */
+  function groupMissingTargets(missing) {
+    var groups = [];
+    var byName = new Map();
+    (Array.isArray(missing) ? missing : []).forEach(function (m) {
+      if (!m || typeof m.to !== 'string') return;
+      var g = byName.get(m.to);
+      if (!g) {
+        g = { to: m.to, canCreate: m.canCreate === true, rows: [] };
+        byName.set(m.to, g);
+        groups.push(g);
+      }
+      g.rows.push({ from: m.nodeName, label: typeof m.label === 'string' ? m.label : '' });
+    });
+    return groups;
+  }
+
+  /*
+   * displayText(s) -> text from the file as shown in the problems list and
+   * its buttons' labels: bidirectional controls removed, other control
+   * characters (except line feed) and DEL shown as U+FFFD, cut to 100
+   * characters (grapheme clusters) with "…" added when longer.
+   */
+  var DISPLAY_MAX = 100;
+  var SHOWN_AS_REPLACEMENT = /[\u0000-\u0009\u000B-\u001F\u007F]/g;
+
+  function displayText(s) {
+    return cutGraphemes(String(s).replace(BIDI_CONTROLS, '').replace(SHOWN_AS_REPLACEMENT, '\uFFFD'), DISPLAY_MAX);
+  }
+
+  // cutGraphemes(text, max) -> text cut to max characters (grapheme
+  // clusters) with "…" added when longer.
+  function cutGraphemes(text, max) {
+    if (text.length <= max) return text;
+    var it = graphemes(text);
+    var kept = '';
+    for (var g = 0, r = it.next(); !r.done; g++, r = it.next()) {
+      if (g === max) return kept + ELLIPSIS;
+      kept += r.value;
+    }
+    return kept;
+  }
+
+  // quoteName(s) -> a name for the message line: bidirectional controls
+  // removed, cut to 40 characters (grapheme clusters) with "…", in double
+  // quotes.
+  var QUOTE_MAX = 40;
+
+  function quoteName(s) {
+    return '"' + cutGraphemes(String(s).replace(BIDI_CONTROLS, ''), QUOTE_MAX) + '"';
+  }
+
+  /*
+   * Text with names in it is built as a list of parts: strings, and
+   * { name } for text from the file (shown with displayText, each in its
+   * own <bdi> on the page). partsText(parts) joins them as plain text.
+   */
+  function partsText(parts) {
+    return parts.map(function (p) { return typeof p === 'string' ? p : displayText(p.name); }).join('');
+  }
+
+  // groupTitleParts(to) -> 'No node called "Cat"'
+  function groupTitleParts(to) {
+    return ['No node called "', { name: to }, '"'];
+  }
+
+  // groupCountText(count) -> "2 connections go to it." ('' for 1).
+  function groupCountText(count) {
+    return count > 1 ? numberFormat.format(count) + ' connections go to it.' : '';
+  }
+
+  // rowParts(row) -> 'From "Dog", labelled "chases"' or 'From "Dog", no label'
+  function rowParts(row) {
+    var parts = ['From "', { name: row.from }, '"'];
+    if (row.label === '') return parts.concat([', no label']);
+    return parts.concat([', labelled "', { name: row.label }, '"']);
+  }
+
+  function createLabel(to) {
+    return 'Create node "' + displayText(to) + '"';
+  }
+
+  function removeLabel(row, to) {
+    return 'Remove connection ' + partsText(rowParts(row)).replace(/^From/, 'from') + ', to "' + displayText(to) + '"';
+  }
+
+  /*
+   * cannotCreateParts(error) -> parts saying why no node can be created
+   * for a missing name. error is the error from a trial
+   * Model.createMissingTarget call: { code: 'cannot-create', reason:
+   * 'blank' | 'duplicate' | 'unencodable', name, otherName? }. When the
+   * two names in a clash look the same (they differ only in invisible
+   * characters or in how accents are encoded), the sentence says so.
+   */
+  function cannotCreateParts(error) {
+    var e = error || {};
+    var end = ' Remove the connection.';
+    if (e.code === 'cannot-create') {
+      if (e.reason === 'blank') return ['The name is blank, so no node can be created for it.' + end];
+      if (e.reason === 'duplicate' && typeof e.name === 'string' && typeof e.otherName === 'string') {
+        var ending = looksTheSame(e.name, e.otherName)
+          ? '" that differs only in invisible characters or accent encoding.'
+          : '".';
+        return ['A node can\'t be called "', { name: e.name }, '" because there is already a node called "',
+          { name: e.otherName }, ending + end];
+      }
+      if (e.reason === 'unencodable') return ['The name contains a broken character, so no node can be created.' + end];
+    }
+    return ['No node can be created with this name.' + end];
+  }
+
+  // looksTheSame(a, b) -> true when a and b are the same once invisible
+  // formatting characters are removed and accents are encoded the same way
+  // (NFC).
+  var INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
+
+  function looksTheSame(a, b) {
+    return a.replace(INVISIBLE, '').normalize('NFC') === b.replace(INVISIBLE, '').normalize('NFC');
+  }
+
+  var PROBLEMS_TITLE = 'Connections to missing nodes';
+  var PROBLEMS_INTRO = 'The file can\'t be downloaded until each one is fixed. Create the missing node, or remove the connection.';
+
+  // problemsHeading(count) -> "Connections to missing nodes (3)"
+  function problemsHeading(count) {
+    return PROBLEMS_TITLE + ' (' + numberFormat.format(count) + ')';
+  }
+
+  // downloadNote(count) -> the Download button's description while
+  // connections go to missing nodes.
+  function downloadNote(count) {
+    return count === 1
+      ? '1 connection to a missing node must be fixed first.'
+      : numberFormat.format(count) + ' connections to missing nodes must be fixed first.';
+  }
+
+  // remainingSentence(count) -> the sentence that ends a message after a
+  // fix, saying how many connections to missing nodes are left.
+  function remainingSentence(count) {
+    if (!(count > 0)) return 'Every connection now goes to a node in the file, so you can download it.';
+    return count === 1
+      ? '1 connection still goes to a missing node.'
+      : numberFormat.format(count) + ' connections still go to missing nodes.';
+  }
+
+  /*
+   * createdMessage(name, settled, remaining, blocked, mod) -> the message
+   * after "Create node". settled: connections that now go to the new node;
+   * remaining: connections to missing nodes left; blocked: missing names
+   * that could be created before and now clash with the new node; mod:
+   * "Ctrl" or "Cmd".
+   */
+  function createdMessage(name, settled, remaining, blocked, mod) {
+    var text = 'Created node ' + quoteName(name) + '. ' + (settled === 1
+      ? '1 connection now goes to it.'
+      : numberFormat.format(settled) + ' connections now go to it.');
+    var list = Array.isArray(blocked) ? blocked : [];
+    if (list.length === 1) {
+      text += ' ' + quoteName(list[0]) + ' can now only be removed, as a node called ' + quoteName(name) + ' exists.';
+    } else if (list.length > 1) {
+      text += ' ' + numberFormat.format(list.length) + ' other missing names can now only be removed, as they clash with ' +
+        quoteName(name) + '.';
+    }
+    return text + ' ' + remainingSentence(remaining) + ' ' + mod + '+Z undoes this.';
+  }
+
+  // removedMessage(from, to, remaining, mod) -> the message after "Remove
+  // connection".
+  function removedMessage(from, to, remaining, mod) {
+    return 'Removed the connection from ' + quoteName(from) + ' to ' + quoteName(to) + '. ' +
+      remainingSentence(remaining) + ' ' + mod + '+Z undoes this.';
+  }
+
+  /*
+   * undoMessage(kind, step, before, after) -> the message after undo or
+   * redo. kind: 'undo' | 'redo'; step: the { edit, info } from Model.undo
+   * or Model.redo (null when there was nothing to do); before and after:
+   * connections to missing nodes before and after. Task 14 adds wording
+   * for its edits.
+   */
+  function undoMessage(kind, step, before, after) {
+    var redo = kind === 'redo';
+    if (!step) return redo ? 'Nothing to redo.' : 'Nothing to undo.';
+    var verb = redo ? 'Redid ' : 'Undid ';
+    var info = step.info || {};
+    var text;
+    if (step.edit === 'createMissingTarget' && typeof info.name === 'string') {
+      text = verb + 'creating node ' + quoteName(info.name) + '.';
+    } else if (step.edit === 'deleteConnection' && info.connection && typeof info.connection.from === 'string') {
+      text = verb + 'removing the connection from ' + quoteName(info.connection.from) + ' to ' +
+        quoteName(info.connection.to) + '.';
+    } else {
+      text = verb + 'the last change.';
+    }
+    if (after > 0 && !(before > 0)) {
+      text += ' ' + (after === 1
+        ? '1 connection goes to a missing node again, so the file can\'t be downloaded until it is fixed.'
+        : numberFormat.format(after) + ' connections go to missing nodes again, so the file can\'t be downloaded' +
+          ' until they are fixed.');
+    } else if (after > 0 || before > 0) {
+      text += ' ' + remainingSentence(after);
+    }
+    return text;
+  }
+
+  /*
+   * undoShortcut(e) -> 'undo' for Ctrl+Z or Cmd+Z, 'redo' for
+   * Ctrl+Shift+Z or Cmd+Shift+Z, else null. Never with Alt (AltGr reports
+   * Ctrl+Alt on Windows), while an input method is composing, or when the
+   * key goes to a text field (INPUT, TEXTAREA or editable content), which
+   * keeps its own text undo. On a keyboard whose Z key types a letter that
+   * is not Latin, the key's position (code "KeyZ") is used (see
+   * isLetterKey). Never throws.
+   */
+  function undoShortcut(e) {
+    try {
+      if (!e || !(e.ctrlKey || e.metaKey) || e.altKey) return null;
+      if (e.isComposing || e.keyCode === 229) return null;
+      var t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable === true)) return null;
+      if (!isLetterKey(e, 'z')) return null;
+      return e.shiftKey ? 'redo' : 'undo';
+    } catch (err) {
+      return null;
+    }
+  }
+
+  /*
+   * focusAfterSettle(before, action, after) -> where focus goes after a
+   * fix, undo or redo, worked out from the problems list.
+   *   before, after: groupMissingTargets lists before and after the change.
+   *   action: { kind: 'remove', to, row } (row: index in its group),
+   *           { kind: 'create', to }, or { kind: 'undo' | 'redo' }.
+   * Returns { target: 'group', group, row } (group: index in after; row:
+   * index of a Remove button in it, or -1 for the group's first button),
+   * { target: 'download' } (nothing left to fix) or { target: 'none' }
+   * (leave focus alone).
+   *   - Remove, group still there: the Remove button now at the same row
+   *     (the next one), or the last one if it was last.
+   *   - Remove that empties the group, or Create: the first button of the
+   *     next group, or of the previous group if there is none.
+   *   - Undo or redo: the first button of the first group that came back.
+   */
+  function focusAfterSettle(before, action, after) {
+    var b = Array.isArray(before) ? before : [];
+    var a = Array.isArray(after) ? after : [];
+    var act = action || {};
+    function indexIn(list, to) {
+      for (var i = 0; i < list.length; i++) if (list[i].to === to) return i;
+      return -1;
+    }
+    if (act.kind === 'undo' || act.kind === 'redo') {
+      for (var i = 0; i < a.length; i++) {
+        if (indexIn(b, a[i].to) === -1) return { target: 'group', group: i, row: -1 };
+      }
+      return { target: 'none' };
+    }
+    if (a.length === 0) return { target: 'download' };
+    if (act.kind === 'remove') {
+      var same = indexIn(a, act.to);
+      if (same !== -1) {
+        var row = Math.min(Math.max(0, act.row | 0), a[same].rows.length - 1);
+        return { target: 'group', group: same, row: row };
+      }
+    }
+    // The group is gone; the others keep their order.
+    var at = indexIn(b, act.to);
+    if (at === -1) return { target: 'group', group: 0, row: -1 };
+    return { target: 'group', group: Math.min(at, a.length - 1), row: -1 };
   }
 
   // ------------------------------------------------------- graph settings
@@ -1389,6 +1696,27 @@
         downloadFailedMessage: downloadFailedMessage,
         writeFailedMessage: writeFailedMessage,
         jsonAddedMessage: jsonAddedMessage,
+        statusLineText: statusLineText,
+        groupMissingTargets: groupMissingTargets,
+        displayText: displayText,
+        quoteName: quoteName,
+        partsText: partsText,
+        groupTitleParts: groupTitleParts,
+        groupCountText: groupCountText,
+        rowParts: rowParts,
+        createLabel: createLabel,
+        removeLabel: removeLabel,
+        cannotCreateParts: cannotCreateParts,
+        problemsHeading: problemsHeading,
+        PROBLEMS_INTRO: PROBLEMS_INTRO,
+        downloadNote: downloadNote,
+        remainingSentence: remainingSentence,
+        changeFailedMessage: changeFailedMessage,
+        createdMessage: createdMessage,
+        removedMessage: removedMessage,
+        undoMessage: undoMessage,
+        undoShortcut: undoShortcut,
+        focusAfterSettle: focusAfterSettle,
         GRAPH_STYLE: GRAPH_STYLE,
         HIERARCHY_LAYOUT: HIERARCHY_LAYOUT,
         MAX_FILE_BYTES: MAX_FILE_BYTES
@@ -1406,7 +1734,11 @@
     fileName: DEFAULT_FILE_NAME,
     rankLabel: DEFAULT_RANK_LABEL,
     readToken: 0, // increases with every open attempt and New; a stale read is ignored
-    drawnDoc: null // the doc the graph shows
+    drawnDoc: null, // the doc the graph shows
+    drawnKey: null, // what the drawn elements are made of (graphKey); null while drawing
+    problemsDoc: null, // the doc the problems list was built from
+    problemsScrollReset: true, // the next build of the list scrolls it to the top
+    problemGroups: [] // the list as built: [{ to, buttons: [first button, ...], removes: [button] }]
   };
 
   var el = {
@@ -1426,8 +1758,18 @@
     graph: document.getElementById('graph'),
     graphEmpty: document.getElementById('graph-empty'),
     statusLine: document.getElementById('status-line'),
-    dropOverlay: document.getElementById('drop-overlay')
+    dropOverlay: document.getElementById('drop-overlay'),
+    // Absent from the older tests' stand-in pages, so every use checks first.
+    problems: document.getElementById('problems'),
+    problemsHeading: document.getElementById('problems-heading'),
+    problemsIntro: document.getElementById('problems-intro'),
+    problemsList: document.getElementById('problems-list'),
+    downloadNote: document.getElementById('download-note')
   };
+
+  var platformName = typeof navigator === 'undefined' ? '' :
+    ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '');
+  var MOD = isMacPlatform(platformName) ? 'Cmd' : 'Ctrl'; // the modifier key named in messages
 
   // All writes to #messages must go through showMessage or clearMessage,
   // so a pending timer can never overwrite a newer message.
@@ -1640,6 +1982,18 @@
     old.destroy();
   }
 
+  // graphKey(elements) -> a string that is the same exactly when two sets
+  // of docToElements elements draw the same graph: the ranking label and
+  // the node and edge ids in order (every drawn text and size follows from
+  // the names and labels in the ids).
+  function graphKey(elements) {
+    return JSON.stringify([
+      state.rankLabel,
+      elements.nodes.map(function (n) { return n.data.id; }),
+      elements.edges.map(function (e) { return e.data.id; })
+    ]);
+  }
+
   // Redraws the graph from doc and arranges it as a hierarchy, in a new
   // Cytoscape instance (once the graph has been created, it always exists:
   // an empty doc gives an empty graph). Task 14 must diff the graph for
@@ -1651,8 +2005,16 @@
       state.drawnDoc = doc;
       return;
     }
-    state.drawnDoc = null; // until the drawing is finished
     var elements = docToElements(doc, state.rankLabel, measureText, measureEdgeText);
+    var key = graphKey(elements);
+    if (cy && key === state.drawnKey) {
+      // Nothing drawn changes (such as removing a connection to a missing
+      // node, which is not drawn), so the graph is kept as it is.
+      state.drawnDoc = doc;
+      return;
+    }
+    state.drawnDoc = null; // until the drawing is finished
+    state.drawnKey = null;
     destroyGraph();
     if (!ensureGraph()) return;
     // The other edges are drawn once the layout is done (drawRoutedEdges).
@@ -1685,6 +2047,7 @@
       });
     }
     state.drawnDoc = doc;
+    state.drawnKey = key;
     cy.resize(); // the box may have changed since Cytoscape last looked
     fitGraph();
   }
@@ -1715,6 +2078,287 @@
     el.btnUpload.focus();
   }
 
+  // ----------------------------------------- connections to missing nodes
+
+  // Each button in the problems list has a key (which button it is, from
+  // the names in it), so a rebuild can put focus back on the same button.
+  var problemButtonKeys = new Map(); // button -> key
+
+  // Appends parts (see partsText) to parent: strings as text, each name in
+  // its own <bdi>, so a right-to-left name cannot reorder the words round it.
+  function appendParts(parent, parts) {
+    parts.forEach(function (p) {
+      if (typeof p === 'string') {
+        parent.appendChild(document.createTextNode(p));
+      } else {
+        var bdi = document.createElement('bdi');
+        bdi.className = 'file-text';
+        bdi.textContent = displayText(p.name);
+        parent.appendChild(bdi);
+      }
+    });
+  }
+
+  function problemButton(text, label, key, onClick, byKey) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = text;
+    b.setAttribute('aria-label', label);
+    b.addEventListener('click', onClick);
+    problemButtonKeys.set(b, key);
+    byKey.set(key, b);
+    return b;
+  }
+
+  /*
+   * The model's reason no node can be created for a missing name, from a
+   * trial edit whose result is thrown away. The reason depends only on the
+   * name and the node names, so reasons are kept until the node names
+   * change: removing a connection does not run the trial again for every
+   * remove-only name. cannotCreateReasons(doc) gives the reasons kept for
+   * doc's node names (call once per rebuild); cannotCreateError(doc, to,
+   * reasons) gives the reason for `to`.
+   */
+  var cannotCreateCache = { namesKey: null, reasons: new Map() };
+
+  function cannotCreateReasons(doc) {
+    var namesKey = JSON.stringify(doc.nodes.map(function (n) { return n.name; }));
+    if (namesKey !== cannotCreateCache.namesKey) {
+      cannotCreateCache = { namesKey: namesKey, reasons: new Map() };
+    }
+    return cannotCreateCache.reasons;
+  }
+
+  function cannotCreateError(doc, to, reasons) {
+    if (!reasons.has(to)) {
+      var r = Model.createMissingTarget(doc, to);
+      reasons.set(to, r.ok ? null : r.error);
+    }
+    return reasons.get(to);
+  }
+
+  /*
+   * Builds the "Connections to missing nodes" list in the panel from
+   * missing (Model.findMissingTargets(doc)), or hides it when there is
+   * nothing to fix. Skipped when the list already shows doc, so a render
+   * that changes nothing here (such as after a download) keeps focus where
+   * it is. The list keeps its scroll position, except after a file opens or
+   * on New, and focus stays on the same button if it is still there.
+   */
+  function renderProblems(doc, missing) {
+    if (!el.problems || doc === state.problemsDoc) return;
+    state.problemsDoc = doc;
+    var list = el.problemsList;
+    var focusedKey = problemButtonKeys.get(document.activeElement);
+    var scroll = state.problemsScrollReset ? 0 : list.scrollTop;
+    state.problemsScrollReset = false;
+    while (list.firstChild) list.removeChild(list.firstChild);
+    problemButtonKeys = new Map();
+    state.problemGroups = [];
+    var groups = groupMissingTargets(missing);
+    if (groups.length === 0) {
+      el.problems.hidden = true;
+      return;
+    }
+    el.problemsHeading.textContent = problemsHeading(missing.length);
+    el.problemsIntro.textContent = PROBLEMS_INTRO;
+    var byKey = new Map();
+    var reasons = cannotCreateReasons(doc);
+    var frag = document.createDocumentFragment();
+    groups.forEach(function (g) {
+      var entry = { to: g.to, buttons: [], removes: [] };
+      var li = document.createElement('li');
+      li.className = 'problem-group';
+      var title = document.createElement('div');
+      title.className = 'problem-title';
+      var h = document.createElement('h4');
+      appendParts(h, groupTitleParts(g.to));
+      title.appendChild(h);
+      if (g.canCreate) {
+        var create = problemButton('Create node', createLabel(g.to), 'c' + JSON.stringify(g.to),
+          function () { onCreateNode(g.to); }, byKey);
+        title.appendChild(create);
+        entry.buttons.push(create);
+      }
+      li.appendChild(title);
+      var countText = groupCountText(g.rows.length);
+      if (countText) {
+        var count = document.createElement('p');
+        count.className = 'problem-count';
+        count.textContent = countText;
+        li.appendChild(count);
+      }
+      if (!g.canCreate) {
+        var reason = document.createElement('p');
+        reason.className = 'problem-reason';
+        appendParts(reason, cannotCreateParts(cannotCreateError(doc, g.to, reasons)));
+        li.appendChild(reason);
+      }
+      var rows = document.createElement('ul');
+      rows.className = 'problem-rows';
+      g.rows.forEach(function (row, i) {
+        var item = document.createElement('li');
+        var text = document.createElement('span');
+        text.className = 'problem-row-text';
+        appendParts(text, rowParts(row));
+        item.appendChild(text);
+        var remove = problemButton('Remove connection', removeLabel(row, g.to),
+          'r' + JSON.stringify([row.from, g.to, row.label]),
+          function () { onRemoveConnection(g.to, row, i); }, byKey);
+        item.appendChild(remove);
+        rows.appendChild(item);
+        entry.buttons.push(remove);
+        entry.removes.push(remove);
+      });
+      li.appendChild(rows);
+      frag.appendChild(li);
+      state.problemGroups.push(entry);
+    });
+    list.appendChild(frag);
+    el.problems.hidden = false;
+    list.scrollTop = scroll;
+    if (focusedKey !== undefined && byKey.has(focusedKey)) byKey.get(focusedKey).focus();
+  }
+
+  function isInProblems(node) {
+    return !!(el.problems && node && typeof el.problems.contains === 'function' && el.problems.contains(node));
+  }
+
+  function scrollToView(node) {
+    if (typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'nearest' });
+  }
+
+  // Moves focus to the problems list's heading, when the list is shown.
+  function focusProblemsHeading() {
+    if (!el.problemsHeading || el.problems.hidden) return;
+    el.problemsHeading.focus();
+    scrollToView(el.problemsHeading);
+  }
+
+  // Moves focus as focusAfterSettle says.
+  function applyFocus(f) {
+    if (f.target === 'download') {
+      el.btnDownload.focus();
+    } else if (f.target === 'group') {
+      var g = state.problemGroups[f.group];
+      var b = g && (f.row < 0 ? g.buttons[0] : g.removes[f.row]);
+      if (b) {
+        b.focus();
+        scrollToView(b);
+      }
+    }
+  }
+
+  // The missing-name groups of the current doc.
+  function currentGroups() {
+    return groupMissingTargets(Model.findMissingTargets(Model.currentDoc(state.history)));
+  }
+
+  function countRows(groups) {
+    return groups.reduce(function (total, g) { return total + g.rows.length; }, 0);
+  }
+
+  /*
+   * redrawRestored() -> after the previous state has been put back because
+   * drawing failed, redraws it from scratch. Returns false if that fails
+   * too (the graph cannot be drawn at all; the caller's message still shows).
+   */
+  function redrawRestored() {
+    state.drawnDoc = null;
+    state.drawnKey = null;
+    try {
+      render();
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /*
+   * commitHistory(history) -> puts history (after an edit, undo or redo) in
+   * place and redraws the page. Returns { before, after }: the missing-name
+   * groups before and after. If the page can't be redrawn, the previous
+   * history is put back and redrawn, focus goes back to the list button
+   * it was on, the message line says so, and it returns null.
+   */
+  function commitHistory(history) {
+    var before = currentGroups();
+    var previous = state.history;
+    var focusedKey = problemButtonKeys.get(document.activeElement);
+    state.history = history;
+    try {
+      render();
+    } catch (e) {
+      state.history = previous;
+      var redrawn = redrawRestored();
+      problemButtonKeys.forEach(function (key, button) {
+        if (key === focusedKey) button.focus();
+      });
+      showMessage(changeFailedMessage(!redrawn), { error: true });
+      return null;
+    }
+    return { before: before, after: currentGroups() };
+  }
+
+  // "Create node": one edit that adds the node and settles every
+  // connection to it.
+  function onCreateNode(to) {
+    var r = Model.applyEdit(state.history, 'createMissingTarget', to);
+    if (!r.ok) {
+      showMessage(r.error.message, { error: true });
+      return;
+    }
+    var c = commitHistory(r.history);
+    if (!c) return;
+    var blocked = c.after.filter(function (g) {
+      return !g.canCreate && c.before.some(function (b) { return b.to === g.to && b.canCreate; });
+    }).map(function (g) { return g.to; });
+    showMessage(createdMessage(to, r.info.settled, countRows(c.after), blocked, MOD));
+    applyFocus(focusAfterSettle(c.before, { kind: 'create', to: to }, c.after));
+  }
+
+  // "Remove connection": one edit that removes that connection only. row
+  // is the connection's row in its group (index i).
+  function onRemoveConnection(to, row, i) {
+    var r = Model.applyEdit(state.history, 'deleteConnection', { from: row.from, to: to, label: row.label });
+    if (!r.ok) {
+      showMessage(r.error.message, { error: true });
+      return;
+    }
+    var c = commitHistory(r.history);
+    if (!c) return;
+    showMessage(removedMessage(row.from, to, countRows(c.after), MOD));
+    applyFocus(focusAfterSettle(c.before, { kind: 'remove', to: to, row: i }, c.after));
+  }
+
+  /*
+   * Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z. When a missing name comes back into
+   * the list and focus was in the list (or nowhere), focus goes to the
+   * first button of the name that came back. If the focused button went
+   * away, focus goes to the list's heading, or to Download when nothing is
+   * left to fix. Otherwise focus stays where it is.
+   */
+  function onUndoRedo(kind) {
+    var r = kind === 'redo' ? Model.redo(state.history) : Model.undo(state.history);
+    if (!r.step) {
+      showMessage(undoMessage(kind, null));
+      return;
+    }
+    var active = document.activeElement;
+    var nowhere = !active || active === document.body;
+    var inList = isInProblems(active);
+    var c = commitHistory(r.history);
+    if (!c) return;
+    showMessage(undoMessage(kind, r.step, countRows(c.before), countRows(c.after)));
+    var f = focusAfterSettle(c.before, { kind: kind }, c.after);
+    if (f.target === 'group' && (nowhere || inList)) {
+      applyFocus(f);
+    } else if (inList && (c.after.length === 0 || !isInProblems(document.activeElement))) {
+      if (c.after.length > 0) focusProblemsHeading();
+      else el.btnDownload.focus();
+    }
+  }
+
   // ------------------------------------------------------------- opening
 
   // Shared by New and Upload. Later tasks also reset the view state here.
@@ -1724,6 +2368,8 @@
     state.history = Model.startHistory(doc, unsaved);
     state.fileName = fileName;
     state.rankLabel = DEFAULT_RANK_LABEL;
+    state.drawnKey = null; // a file always gets a new drawing
+    state.problemsScrollReset = true;
     resetFileNameBox();
     render();
   }
@@ -1829,13 +2475,7 @@
       state.history = before.history;
       state.fileName = before.fileName;
       state.rankLabel = before.rankLabel;
-      state.drawnDoc = null;
-      try {
-        render();
-      } catch (e2) {
-        // The graph cannot be drawn at all; the message below still shows.
-      }
-      showMessage(drawFailedMessage(name), { error: true });
+      showMessage(drawFailedMessage(name, !redrawRestored()), { error: true });
       return;
     }
     // The graph refits itself when the notice changes its height.
@@ -2042,9 +2682,10 @@
   /*
    * Download button and Ctrl/Cmd+S. The typed file name is taken into use
    * first; if it can't be used, nothing is downloaded and focus goes to the
-   * box. While connections go to missing nodes, nothing is downloaded. The
-   * file counts as saved once the download has started: whether the user
-   * then cancels a "save as" dialog can't be known.
+   * box. While connections go to missing nodes, nothing is downloaded and
+   * focus goes to the problems list's heading. The file counts as saved
+   * once the download has started: whether the user then cancels a "save
+   * as" dialog can't be known.
    */
   function onDownload() {
     var name = commitFileName(true);
@@ -2058,6 +2699,7 @@
     if (!r.ok) {
       if (r.error.code === 'missing-targets') {
         showMessage(missingTargetsDownloadMessage(state.fileName, r.error.count), { error: true });
+        focusProblemsHeading();
       } else {
         showMessage(writeFailedMessage(state.fileName), { error: true });
       }
@@ -2082,14 +2724,25 @@
    * always prevented, even when the download is refused or the key is
    * held down; a held key downloads only once. Ctrl+Shift+S is left to the
    * browser. In the file name box, Enter takes the name into use and
-   * Escape puts back the name in use. Ctrl/Cmd+Z in the box is left to the
-   * box's own text undo (Task 14 must keep it so when it adds undo here).
+   * Escape puts back the name in use. Ctrl/Cmd+Z undoes the last edit and
+   * Ctrl/Cmd+Shift+Z redoes it, once for a held key and not while a file
+   * is opening; in the file name box (and any text field) they are left to
+   * the box's own text undo.
    */
   function onKeyDown(e) {
     if (isSaveShortcut(e)) {
       e.preventDefault();
       if (e.repeat) return;
       onDownload();
+      return;
+    }
+    var undoKind = undoShortcut(e);
+    if (undoKind) {
+      e.preventDefault();
+      // While a file is opening, the keys do nothing (the file replaces
+      // the history anyway), so "Opening…" stays.
+      if (e.repeat || busyNow) return;
+      onUndoRedo(undoKind);
       return;
     }
     if (e.target !== el.fileName || e.isComposing || e.keyCode === 229) return;
@@ -2135,18 +2788,30 @@
     document.title = state.fileName + ' \u2013 ' + APP_TITLE;
   }
 
-  function renderStatus(doc) {
-    el.statusLine.textContent = statusText(doc);
+  function renderStatus(doc, missingCount) {
+    el.statusLine.textContent = statusLineText(doc, missingCount);
     el.graphEmpty.hidden = doc.nodes.length > 0;
     el.graph.setAttribute('aria-label', graphLabel(state.fileName, doc));
+    if (el.downloadNote) {
+      if (missingCount > 0) {
+        el.downloadNote.textContent = downloadNote(missingCount);
+        el.btnDownload.setAttribute('aria-describedby', 'download-note');
+      } else {
+        el.downloadNote.textContent = '';
+        el.btnDownload.removeAttribute('aria-describedby');
+      }
+    }
   }
 
   // Redraws the page from state. Later tasks add renderToolbar and
   // renderPanel.
   function render() {
     var doc = Model.currentDoc(state.history);
+    var missing = Model.findMissingTargets(doc);
     renderFileName();
-    renderStatus(doc);
+    renderStatus(doc, missing.length);
+    // The list first, so it matches the doc even if drawing the graph fails.
+    renderProblems(doc, missing);
     syncGraph(doc);
   }
 
@@ -2161,12 +2826,10 @@
   document.addEventListener('dragover', onDragOver);
   document.addEventListener('dragleave', onDragLeave);
   document.addEventListener('drop', onDrop);
-  // The one keydown listener for every shortcut (Task 14 adds undo and
-  // redo to onKeyDown).
+  // The one keydown listener for every shortcut.
   document.addEventListener('keydown', onKeyDown);
 
-  el.btnDownload.title = downloadTitle(typeof navigator === 'undefined' ? '' :
-    ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || ''));
+  el.btnDownload.title = downloadTitle(platformName);
 
   // Start-up: as if New had been pressed, but without the message (D1).
   openDoc({ nodes: [] }, DEFAULT_FILE_NAME, false);

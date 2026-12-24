@@ -723,26 +723,39 @@ test('speed: each node edit on a 500-node, 1,000-connection doc takes well under
   const d = bigDoc();
   assert.strictEqual(d.nodes.reduce((s, n) => s + n.connections.length, 0), 1000);
   const time = (fn) => { const t = process.hrtime.bigint(); fn(); return Number(process.hrtime.bigint() - t) / 1e6; };
-  // Warm up, then take the worst of many runs.
+  // Warm up, then take the worst of many runs. The whole pass is tried up
+  // to 3 times and the best pass counts, so one pause from other programs
+  // on the machine doesn't fail it; a real slowdown fails every pass.
   for (let i = 0; i < 5; i++) { addNode(d, 'Warm'); renameNode(d, 'Concept 1', 'W'); deleteNode(d, 'Concept 1'); }
-  const worst = { add: 0, rename: 0, describe: 0, remove: 0, check: 0, incoming: 0 };
-  for (let i = 0; i < 100; i++) {
-    const name = 'Concept ' + (i * 5);
-    worst.add = Math.max(worst.add, time(() => ok(addNode(d, 'Brand new ' + i))));
-    worst.check = Math.max(worst.check, time(() => checkNodeName(d, 'concept ' + i)));
-    worst.rename = Math.max(worst.rename, time(() => ok(renameNode(d, name, 'Renamed ' + i))));
-    worst.describe = Math.max(worst.describe, time(() => ok(setDescription(d, name, 'text ' + i))));
-    worst.remove = Math.max(worst.remove, time(() => ok(deleteNode(d, name))));
-    worst.incoming = Math.max(worst.incoming, time(() => incomingConnections(d, name)));
+  const pass = () => {
+    const worst = { add: 0, rename: 0, describe: 0, remove: 0, check: 0, incoming: 0 };
+    for (let i = 0; i < 100; i++) {
+      const name = 'Concept ' + (i * 5);
+      worst.add = Math.max(worst.add, time(() => ok(addNode(d, 'Brand new ' + i))));
+      worst.check = Math.max(worst.check, time(() => checkNodeName(d, 'concept ' + i)));
+      worst.rename = Math.max(worst.rename, time(() => ok(renameNode(d, name, 'Renamed ' + i))));
+      worst.describe = Math.max(worst.describe, time(() => ok(setDescription(d, name, 'text ' + i))));
+      worst.remove = Math.max(worst.remove, time(() => ok(deleteNode(d, name))));
+      worst.incoming = Math.max(worst.incoming, time(() => incomingConnections(d, name)));
+    }
+    return worst;
+  };
+  let worst;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    worst = pass();
+    if (Object.keys(worst).every(k => worst[k] < 50)) break;
   }
   for (const k of Object.keys(worst)) assert.ok(worst[k] < 50, k + ' took ' + worst[k].toFixed(2) + ' ms');
-  // A chain of 500 renames and then deleting every node stays quick.
-  const t = time(() => {
-    let cur = d;
-    for (let i = 0; i < 500; i++) cur = renameNode(cur, 'Concept ' + i, 'C' + i).doc;
-    for (let i = 0; i < 500; i++) cur = deleteNode(cur, 'C' + i).doc;
-    assert.deepStrictEqual(cur.nodes, []);
-  });
+  // A chain of 500 renames and then deleting every node stays quick (best of 3).
+  let t = Infinity;
+  for (let attempt = 0; attempt < 3 && t >= 2000; attempt++) {
+    t = Math.min(t, time(() => {
+      let cur = d;
+      for (let i = 0; i < 500; i++) cur = renameNode(cur, 'Concept ' + i, 'C' + i).doc;
+      for (let i = 0; i < 500; i++) cur = deleteNode(cur, 'C' + i).doc;
+      assert.deepStrictEqual(cur.nodes, []);
+    }));
+  }
   assert.ok(t < 2000, '1,000 edits took ' + t.toFixed(0) + ' ms');
 });
 

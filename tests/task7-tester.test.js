@@ -166,7 +166,8 @@ test('T7-tester: exactly one h1, hidden, "Ontology graph editor"', () => {
 // Updated in Task 9: Download and the file name box.
 test('T7-tester: controls are New, Upload, Download (+ hidden file input), the file name and the notice; New keeps its tooltip and label', () => {
   const focusable = HTML.match(/<(button|input|select|textarea|a\s[^>]*href|summary|details|iframe)\b|tabindex=|contenteditable/gi) || [];
-  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button', '<button', '<button', '<input', '<input', '<button', 'tabindex=']);
+  // Task 10 adds the problems list's heading (tabindex="-1", focused by script only).
+  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button', '<button', '<button', '<input', '<input', '<button', 'tabindex=', 'tabindex=']);
   const b = HTML.match(/<button\b([^>]*)>([\s\S]*?)<\/button>/i);
   assert.strictEqual(b[2].trim(), 'New');
   assert.match(b[1], /title="Start a new, empty ontology"/);
@@ -208,7 +209,8 @@ test('T7-tester: graph area shows "No nodes yet", panel has h2 Details and "Noth
   assert.strictEqual(strip(innerOf('graph-empty')),
     'No nodes yet Upload a .json file, or drag one onto this page, to open an ontology.');
   assert.doesNotMatch(tagWithId('graph-empty')[0], /\bhidden\b/);
-  const panel = HTML.match(/<section id="panel"[\s\S]*?<\/section>/)[0];
+  // Task 10 nests the problems section inside the panel.
+  const panel = HTML.match(/<section id="panel"[\s\S]*?<\/main>/)[0];
   assert.match(panel, /<h2\b[^>]*>Details<\/h2>/);
   assert.doesNotMatch(panel.match(/<h2\b[^>]*>/)[0], /visually-hidden/, 'Details heading should be visible');
   assert.match(panel, /<p\b[^>]*>Nothing selected\.<\/p>/);

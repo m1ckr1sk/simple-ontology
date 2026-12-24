@@ -235,11 +235,11 @@ test('T9 messages: download wording', () => {
     ' your browser may save this one as Big (1).JSON.');
   assert.strictEqual(app.downloadedMessage('a\u202Eb.json', { nodes: [] }).includes('\u202E'), false);
   assert.strictEqual(app.missingTargetsDownloadMessage('animals.json', 3),
-    'Couldn\'t download animals.json: 3 connections go to nodes that are not in the file. Add those nodes or remove' +
-    ' those connections in the file, then upload it again.');
+    'Couldn\'t download animals.json: 3 connections go to nodes that are not in the file. Create those nodes or remove' +
+    ' those connections in "Connections to missing nodes".'); // wording changed in Task 10
   assert.strictEqual(app.missingTargetsDownloadMessage('animals.json', 1),
-    'Couldn\'t download animals.json: 1 connection goes to a node that is not in the file. Add that node or remove' +
-    ' that connection in the file, then upload it again.');
+    'Couldn\'t download animals.json: 1 connection goes to a node that is not in the file. Create that node or remove' +
+    ' the connection in "Connections to missing nodes".');
   assert.match(app.missingTargetsDownloadMessage('a.json', 1234), /: 1,234 connections go/);
   assert.strictEqual(app.badNameDownloadMessage(app.checkFileName('', 'animals.json').error, 'animals.json'),
     'Couldn\'t download. The file name is empty. Fix the file name, or press Escape in it to keep animals.json.');
@@ -286,7 +286,9 @@ test('T9 isSaveShortcut: a non-Latin layout uses the key position', () => {
   assert.strictEqual(app.isSaveShortcut({ ctrlKey: true, key: 'ы', code: 'KeyS' }), true, 'Russian');
   assert.strictEqual(app.isSaveShortcut({ ctrlKey: true, key: 'ς', code: 'KeyS' }), true, 'Greek');
   assert.strictEqual(app.isSaveShortcut({ ctrlKey: true, key: 'ы', code: 'KeyD' }), false);
-  assert.strictEqual(app.isSaveShortcut({ ctrlKey: true, key: 'Unidentified', code: 'KeyS' }), true);
+  // Only a single non-Latin letter falls back to the position (Task 10 fix).
+  assert.strictEqual(app.isSaveShortcut({ ctrlKey: true, key: 'Unidentified', code: 'KeyS' }), false);
+  assert.strictEqual(app.isSaveShortcut({ ctrlKey: true, key: ';', code: 'KeyS' }), false, 'punctuation in the S position');
 });
 
 test('T9 isSaveShortcut: never while composing; never throws', () => {
@@ -606,6 +608,8 @@ test('T9 page: an empty ontology downloads too', async () => {
   assert.strictEqual(p.view().msg, 'Downloaded ontology.json: 0 nodes, 0 connections. If your downloads folder already has a file with that name, your browser may save this one as ontology (1).json.');
 });
 
+// Task 10: in the real page focus then moves to the problems list's heading
+// (tests/task10.test.js); this stand-in page has no problems list.
 test('T9 page: connections to missing nodes refuse the download; focus does not move', async () => {
   const p = bootPage();
   await p.open('missing.json', MISSING3);
@@ -615,13 +619,13 @@ test('T9 page: connections to missing nodes refuse the download; focus does not 
   assert.strictEqual(p.dl.blobs.length, 0);
   assert.strictEqual(p.dl.clicks.length, 0);
   assert.strictEqual(p.log.markSaved, 0);
-  assert.strictEqual(p.view().msg, 'Couldn\'t download missing.json: 3 connections go to nodes that are not in the file. Add those nodes or remove those connections in the file, then upload it again.');
+  assert.strictEqual(p.view().msg, 'Couldn\'t download missing.json: 3 connections go to nodes that are not in the file. Create those nodes or remove those connections in "Connections to missing nodes".');
   assert.strictEqual(p.view().error, true);
   assert.strictEqual(p.document.activeElement, p.els['btn-download']);
   await p.open('one.json', fileText([n('A', [{ to: 'Ghost', label: '' }])]));
   p.key('s', { metaKey: true });
   await p.settle();
-  assert.strictEqual(p.view().msg, 'Couldn\'t download one.json: 1 connection goes to a node that is not in the file. Add that node or remove that connection in the file, then upload it again.');
+  assert.strictEqual(p.view().msg, 'Couldn\'t download one.json: 1 connection goes to a node that is not in the file. Create that node or remove the connection in "Connections to missing nodes".');
 });
 
 test('T9 page: if the browser cannot start the download, the file stays unsaved', async () => {
