@@ -145,10 +145,13 @@
     // the line cap. (trimEnd, not a /\s+$/ regex: that takes quadratic time
     // on a long run of spaces inside the text.)
     str = str.trimEnd();
-    // No character that can be seen is under 0.8px wide, so no more than
-    // LABEL_LINE_GRAPHEMES graphemes a line can ever show: the rest is cut
-    // before wrapping. This keeps the time linear when the text is full of
-    // characters with no width (such as U+200B).
+    // At most LABEL_LINE_GRAPHEMES graphemes a line are kept: the rest is
+    // cut before wrapping. This keeps the time linear when the text is full
+    // of characters with no width (such as U+200B). Some visible characters
+    // can be measured as narrow as about 0.6px, so in rare cases a line
+    // could have shown a little more; the cap is about what can usefully be
+    // drawn, not an exact limit. Graphemes with no width at the start of
+    // the text count toward the cut like any others.
     var cut = false;
     if (str.length > limit * LABEL_LINE_GRAPHEMES) {
       var keep = 0;
@@ -1071,6 +1074,176 @@
     };
   }
 
+  // ------------------------------------------------- file name and saving
+
+  var FILE_NAME_MAX = 200; // characters (code points), including ".json"
+  var FORBIDDEN_SHOWN = '\\/:*?"<>|';
+  // Control characters, DEL and bidirectional controls: never allowed, and
+  // not listed in the message as they cannot be seen.
+  var FORBIDDEN_HIDDEN = /^[\u0000-\u001F\u007F\u202A-\u202E\u2066-\u2069]$/;
+
+  // canKeep(committedName) -> true if Escape can usefully put back the name
+  // in use: it would pass the checks itself. An uploaded file can bring a
+  // name that can't be used (such as "a:b.json" from Linux or macOS); then
+  // the messages ask for a usable name instead. The raw name is checked, so
+  // a name with bidirectional controls is not offered either.
+  function canKeep(committedName) {
+    return typeof committedName === 'string' && checkName(committedName).ok;
+  }
+
+  /*
+   * checkFileName(text, committedName) ->
+   *     { ok: true, name, added }
+   *   | { ok: false, error: { code, message, reason } }
+   * Checks a file name typed in the toolbar. text is trimmed first. A name
+   * not ending in ".json" (any case) gets ".json" added (added: true). The
+   * rules, in order: not empty ('empty'); none of \ / : * ? " < > |, control
+   * characters or bidirectional controls ('bad-characters'); at most 200
+   * characters, counted as code points, after adding ".json" ('too-long');
+   * some text before ".json" ('no-text'). Never fixes a name. message is the
+   * whole message for the message line; reason is its first sentence, for
+   * the Download refusal. committedName (the name in use) is named as what
+   * Escape keeps, unless it can't be used itself (canKeep); then the
+   * message ends "Type a usable name." instead. Never throws.
+   */
+  function checkFileName(text, committedName) {
+    var r = checkName(text);
+    if (r.ok) return r;
+    var message = canKeep(committedName)
+      ? r.reason + ' ' + r.advice + ', or press Escape to keep ' + cleanFileName(committedName) + '.'
+      : r.reason + ' Type a usable name.';
+    return { ok: false, error: { code: r.code, message: message, reason: r.reason } };
+  }
+
+  // checkName(text) -> { ok: true, name, added } | { ok: false, code,
+  // reason, advice }: checkFileName's rules, without the messages.
+  function checkName(text) {
+    var name = (typeof text === 'string' ? text : '').trim();
+    function refuse(code, reason, advice) {
+      return { ok: false, code: code, reason: reason, advice: advice };
+    }
+    if (name === '') return refuse('empty', 'The file name is empty.', 'Type a name');
+    var shown = [];
+    var hidden = false;
+    var chars = Array.from(name);
+    for (var i = 0; i < chars.length; i++) {
+      var ch = chars[i];
+      if (FORBIDDEN_SHOWN.indexOf(ch) !== -1) {
+        if (shown.indexOf(ch) === -1) shown.push(ch);
+      } else if (FORBIDDEN_HIDDEN.test(ch)) {
+        hidden = true;
+      }
+    }
+    if (shown.length > 0 || hidden) {
+      // A list of characters ends without a full stop, so the stop is not
+      // read as one of them.
+      var reason = shown.length === 0
+        ? 'File names can\'t contain invisible control characters.'
+        : 'File names can\'t contain these characters: ' + shown.join(' ') +
+          (hidden ? ', or invisible control characters.' : '');
+      return refuse('bad-characters', reason, 'Remove them');
+    }
+    var added = !isJsonFileName(name);
+    if (added) name += '.json';
+    var length = Array.from(name).length;
+    if (length > FILE_NAME_MAX) {
+      return refuse('too-long', 'The file name is ' + numberFormat.format(length) +
+        ' characters long, and the limit is ' + numberFormat.format(FILE_NAME_MAX) + '.', 'Shorten it');
+    }
+    if (name.slice(0, -5).trim() === '') {
+      return refuse('no-text', 'The file name needs some text before .json.', 'Type a name');
+    }
+    return { ok: true, name: name, added: added };
+  }
+
+  // fileNameBoxSize(text) -> the file name box's size attribute: the text's
+  // length plus 2, at least 14 and at most 36.
+  function fileNameBoxSize(text) {
+    var length = typeof text === 'string' ? text.length : 0;
+    return Math.min(36, Math.max(14, length + 2));
+  }
+
+  // copyName(fileName) -> the name a browser may give a second download of
+  // the same name: "animals.json" -> "animals (1).json", "Big.JSON" ->
+  // "Big (1).JSON".
+  function copyName(fileName) {
+    var name = String(fileName);
+    if (!isJsonFileName(name)) return name + ' (1)';
+    return name.slice(0, -5) + ' (1)' + name.slice(-5);
+  }
+
+  /*
+   * isSaveShortcut(e) -> true for Ctrl+S or Cmd+S (any case) with no Shift
+   * or Alt (so AltGr, which reports Ctrl+Alt on Windows, is excluded, and
+   * Ctrl+Shift+S is left to the browser). On a keyboard whose S key types
+   * a letter that is not Latin (such as Cyrillic), the key's position
+   * (code "KeyS") is used. Never while an input method is composing text.
+   * Never throws.
+   */
+  function isSaveShortcut(e) {
+    try {
+      if (!e || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return false;
+      // While composing, the key is the input method's; the browser's own
+      // save dialog may then open. Accepted.
+      if (e.isComposing || e.keyCode === 229) return false;
+      var key = typeof e.key === 'string' ? e.key : '';
+      if (key.toLowerCase() === 's') return true;
+      return !/^[A-Za-z]$/.test(key) && e.code === 'KeyS';
+    } catch (err) {
+      return false;
+    }
+  }
+
+  // isMacPlatform(platform) -> true on a Mac, iPhone or iPad, where the
+  // shortcut is Cmd+S. Ignores case: navigator.platform gives "MacIntel",
+  // navigator.userAgentData.platform gives "macOS".
+  function isMacPlatform(platform) {
+    return typeof platform === 'string' && /Mac|iPhone|iPad/i.test(platform);
+  }
+
+  // The Download button's tooltip.
+  function downloadTitle(platform) {
+    return 'Save a copy of this ontology to your computer (' + (isMacPlatform(platform) ? 'Cmd' : 'Ctrl') + '+S)';
+  }
+
+  function downloadedMessage(fileName, doc) {
+    return 'Downloaded ' + cleanFileName(fileName) + ': ' + statusText(doc) + '. If your downloads folder' +
+      ' already has a file with that name, your browser may save this one as ' + cleanFileName(copyName(fileName)) + '.';
+  }
+
+  function missingTargetsDownloadMessage(fileName, count) {
+    var start = 'Couldn\'t download ' + cleanFileName(fileName) + ': ';
+    if (count === 1) {
+      return start + '1 connection goes to a node that is not in the file. Add that node or remove that' +
+        ' connection in the file, then upload it again.';
+    }
+    return start + numberFormat.format(count) + ' connections go to nodes that are not in the file. Add those' +
+      ' nodes or remove those connections in the file, then upload it again.';
+  }
+
+  // Download refused because the name in the box can't be used. error is
+  // checkFileName's error. Escape is only offered if the name in use could
+  // be downloaded (canKeep).
+  function badNameDownloadMessage(error, committedName) {
+    if (!canKeep(committedName)) {
+      return 'Couldn\'t download. ' + error.reason + ' Type a usable name in the file name box.';
+    }
+    return 'Couldn\'t download. ' + error.reason + ' Fix the file name, or press Escape in it to keep ' +
+      cleanFileName(committedName) + '.';
+  }
+
+  function downloadFailedMessage(fileName) {
+    return 'Couldn\'t download ' + cleanFileName(fileName) + '. The browser could not start the download. Try again.';
+  }
+
+  function writeFailedMessage(fileName) {
+    return 'Couldn\'t download ' + cleanFileName(fileName) + '. Something went wrong while writing the file.';
+  }
+
+  function jsonAddedMessage(fileName) {
+    return 'File name set to ' + cleanFileName(fileName) + '. Saved files always end in .json so they can be uploaded again.';
+  }
+
   // The graph's accessible name.
   function graphLabel(fileName, doc) {
     var count = (doc && Array.isArray(doc.nodes)) ? doc.nodes.length : 0;
@@ -1123,8 +1296,10 @@
         // different nodes are drawn unbundled; Cytoscape always draws a loop
         // as 'bezier'. This must match routeStyle, or Cytoscape does slow
         // work for every edge between the same two nodes (see
-        // drawRoutedEdges).
+        // drawRoutedEdges). Until an edge has its route it is drawn
+        // straight (no bend).
         'curve-style': 'unbundled-bezier',
+        'control-point-distances': 0,
         'label': 'data(label)',
         'color': '#1f2328',
         'font-family': GRAPH_FONT_FAMILY,
@@ -1203,6 +1378,17 @@
         openedMessage: openedMessage,
         noticeContent: noticeContent,
         graphLabel: graphLabel,
+        checkFileName: checkFileName,
+        fileNameBoxSize: fileNameBoxSize,
+        copyName: copyName,
+        isSaveShortcut: isSaveShortcut,
+        downloadTitle: downloadTitle,
+        downloadedMessage: downloadedMessage,
+        missingTargetsDownloadMessage: missingTargetsDownloadMessage,
+        badNameDownloadMessage: badNameDownloadMessage,
+        downloadFailedMessage: downloadFailedMessage,
+        writeFailedMessage: writeFailedMessage,
+        jsonAddedMessage: jsonAddedMessage,
         GRAPH_STYLE: GRAPH_STYLE,
         HIERARCHY_LAYOUT: HIERARCHY_LAYOUT,
         MAX_FILE_BYTES: MAX_FILE_BYTES
@@ -1226,7 +1412,9 @@
   var el = {
     btnNew: document.getElementById('btn-new'),
     btnUpload: document.getElementById('btn-upload'),
+    btnDownload: document.getElementById('btn-download'),
     fileInput: document.getElementById('file-input'),
+    fileStatus: document.getElementById('file-status'),
     fileName: document.getElementById('file-name'),
     messages: document.getElementById('messages'),
     notice: document.getElementById('open-notice'),
@@ -1244,6 +1432,9 @@
   // All writes to #messages must go through showMessage or clearMessage,
   // so a pending timer can never overwrite a newer message.
   var messageTimer = null;
+  // True while the message line shows a problem with the typed file name,
+  // which a usable name or Escape then clears.
+  var fileNameErrorShown = false;
 
   // Sets or removes an inline min-height on the message line. (The Node
   // tests' stand-in element has no style object, hence the check.)
@@ -1263,6 +1454,7 @@
    */
   function showMessage(text, options) {
     var opts = options || {};
+    fileNameErrorShown = false;
     if (messageTimer !== null) clearTimeout(messageTimer);
     messageTimer = null;
     el.messages.className = opts.error ? 'has-message is-error' : 'has-message';
@@ -1283,11 +1475,17 @@
   // Empties the message line, cancels any pending message and gives the
   // line's space back.
   function clearMessage() {
+    fileNameErrorShown = false;
     if (messageTimer !== null) clearTimeout(messageTimer);
     messageTimer = null;
     holdMessageHeight(0);
     el.messages.className = '';
     el.messages.textContent = '';
+  }
+
+  function showFileNameError(text) {
+    showMessage(text, { error: true });
+    fileNameErrorShown = true;
   }
 
   // ------------------------------------------------------------ the graph
@@ -1310,9 +1508,31 @@
   var measureText = measureWith(GRAPH_FONT); // node names
   var measureEdgeText = measureWith(EDGE_FONT_SIZE + 'px ' + GRAPH_FONT_FAMILY); // edge labels
 
-  // Creates the Cytoscape instance the first time it is needed (so the page
-  // starts without drawing anything). Returns null if the library is
-  // missing.
+  /*
+   * Cytoscape internals this file relies on (lib/cytoscape.min.js 3.35.1;
+   * recheck all of these after a library upgrade, and time the par1000
+   * (1,000 connections between two nodes) and loops3000 (3,000 loops on one
+   * node) test files again):
+   *   - a style set with .style() on an element of a collection made with
+   *     { removed: true } survives restore() (drawRoutedEdges);
+   *   - an edge outside the graph is treated as a loop, so setting the
+   *     style of an edge between two different nodes there would make
+   *     Cytoscape redo it as a loop; those styles are set after restore(),
+   *     and the stylesheet's curve-style must match routeStyle's so that
+   *     doing so is quick;
+   *   - CY_LABEL_BOUNDS_MARGIN is the marginOfError of 2 that Cytoscape's
+   *     bounds code (bounds.mjs) adds around a label;
+   *   - destroy() and then a new instance in the same container works and
+   *     leaves nothing of the old graph behind (syncGraph);
+   *   - an exception thrown in a layout's stop callback is not caught by
+   *     Cytoscape: it comes out of layout.run() (checked in Chrome), so a
+   *     failure while drawing the edges reaches finishOpen, which puts the
+   *     previous ontology back.
+   */
+
+  // Creates the Cytoscape instance when it is needed (so the page starts
+  // without drawing anything), with its resize listener. Returns null if
+  // the library is missing.
   function ensureGraph() {
     if (cy) return cy;
     if (typeof window.cytoscape !== 'function') {
@@ -1410,21 +1630,33 @@
     });
   }
 
-  // Redraws the graph from doc and arranges it as a hierarchy. Task 14
-  // replaces remove-all/add-all with a diff; element ids stay stable.
-  // Throws if the graph library fails; the caller puts things back.
+  // Throws the graph away. Removing elements from Cytoscape one bundle at a
+  // time is slow for many edges between the same two nodes (about 4 s for
+  // 3,000 loops), while a new instance takes a few ms.
+  function destroyGraph() {
+    if (!cy) return;
+    var old = cy;
+    cy = null;
+    old.destroy();
+  }
+
+  // Redraws the graph from doc and arranges it as a hierarchy, in a new
+  // Cytoscape instance (once the graph has been created, it always exists:
+  // an empty doc gives an empty graph). Task 14 must diff the graph for
+  // edits, keeping element ids, and recreate it only when a file opens or
+  // on New. Throws if the graph library fails; the caller puts things back.
   function syncGraph(doc) {
     if (doc === state.drawnDoc) return;
     if (doc.nodes.length === 0 && !cy) {
       state.drawnDoc = doc;
       return;
     }
-    if (!ensureGraph()) return;
     state.drawnDoc = null; // until the drawing is finished
     var elements = docToElements(doc, state.rankLabel, measureText, measureEdgeText);
+    destroyGraph();
+    if (!ensureGraph()) return;
     // The other edges are drawn once the layout is done (drawRoutedEdges).
     inBatch(function () {
-      cy.elements().remove();
       cy.add(elements.nodes);
       cy.add(elements.edges.filter(function (e) { return e.data.rank; }));
     });
@@ -1444,11 +1676,12 @@
       cy.nodes().union(cy.edges('[?rank]')).layout(layout).run();
     }
     if (!edgesDrawn) {
-      // The layout did not call stop at once: draw the other edges anyway,
-      // with the stylesheet's shapes.
+      // The layout did not call stop at once: draw all the edges anyway, in
+      // file order, with the stylesheet's shapes.
       edgesDrawn = true;
       inBatch(function () {
-        cy.add(elements.edges.filter(function (e) { return !e.data.rank; }));
+        cy.edges().remove();
+        cy.add(elements.edges);
       });
     }
     state.drawnDoc = doc;
@@ -1485,10 +1718,13 @@
   // ------------------------------------------------------------- opening
 
   // Shared by New and Upload. Later tasks also reset the view state here.
+  // The file name box always shows the new name, even if something was
+  // being typed in it.
   function openDoc(doc, fileName, unsaved) {
     state.history = Model.startHistory(doc, unsaved);
     state.fileName = fileName;
     state.rankLabel = DEFAULT_RANK_LABEL;
+    resetFileNameBox();
     render();
   }
 
@@ -1707,11 +1943,195 @@
     openFile(files[0]);
   }
 
+  // ------------------------------------------------------- the file name
+
+  /*
+   * Takes the name typed in the file name box into use. The text is
+   * trimmed (the box shows the trimmed text), then checked (checkFileName).
+   * A usable name becomes the file name, with ".json" added if missing; it
+   * is not an edit, so it is not undone and does not mark the file
+   * unsaved. A name that can't be used stays in the box, which is marked
+   * invalid, and nothing else changes; the problem is shown unless quiet.
+   * Returns checkFileName's result.
+   */
+  var lastCommitText = null; // the box text that needs no check when the box is left
+
+  function commitFileName(quiet) {
+    var typed = el.fileName.value;
+    var text = typed.trim();
+    if (text !== typed) setFileNameBox(text);
+    lastCommitText = text;
+    var r = checkFileName(text, state.fileName);
+    if (!r.ok) {
+      el.fileName.setAttribute('aria-invalid', 'true');
+      if (!quiet) showFileNameError(r.error.message);
+      return r;
+    }
+    el.fileName.removeAttribute('aria-invalid');
+    if (r.name !== text) {
+      setFileNameBox(r.name);
+      lastCommitText = r.name;
+    }
+    if (r.name !== state.fileName) {
+      state.fileName = r.name;
+      writtenName = r.name;
+      renderFileName();
+      el.graph.setAttribute('aria-label', graphLabel(state.fileName, Model.currentDoc(state.history)));
+    }
+    if (r.added) showMessage(jsonAddedMessage(r.name));
+    else if (fileNameErrorShown) clearMessage();
+    return r;
+  }
+
+  // Enter or leaving the box. (Enter is also handled in onKeyDown, before
+  // this; the same text is not checked twice.)
+  function onFileNameChange() {
+    if (el.fileName.value === lastCommitText) return;
+    commitFileName(false);
+  }
+
+  function onFileNameInput() {
+    el.fileName.size = fileNameBoxSize(el.fileName.value);
+  }
+
+  // Escape in the box puts back the name in use, if anything was changed.
+  // Returns true if it did.
+  function restoreFileName() {
+    var invalid = el.fileName.getAttribute('aria-invalid') === 'true';
+    if (el.fileName.value === state.fileName && !invalid) return false;
+    setFileNameBox(state.fileName);
+    lastCommitText = state.fileName;
+    el.fileName.removeAttribute('aria-invalid');
+    if (fileNameErrorShown) clearMessage();
+    return true;
+  }
+
+  // Puts focus in the file name box with the caret at the end.
+  function focusFileName() {
+    el.fileName.focus();
+    var end = el.fileName.value.length;
+    if (typeof el.fileName.setSelectionRange === 'function') {
+      try {
+        el.fileName.setSelectionRange(end, end);
+      } catch (e) {
+        // Some inputs do not support a selection; focus is enough.
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ download
+
+  // Hands text to the browser as a download called fileName: a Blob (UTF-8,
+  // no byte order mark), an object URL and a temporary <a download>. The
+  // URL is freed after a minute, long after the download has started.
+  function startDownload(text, fileName) {
+    var url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    var a = null;
+    try {
+      a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+    } finally {
+      if (a && a.parentNode) a.parentNode.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    }
+  }
+
+  /*
+   * Download button and Ctrl/Cmd+S. The typed file name is taken into use
+   * first; if it can't be used, nothing is downloaded and focus goes to the
+   * box. While connections go to missing nodes, nothing is downloaded. The
+   * file counts as saved once the download has started: whether the user
+   * then cancels a "save as" dialog can't be known.
+   */
+  function onDownload() {
+    var name = commitFileName(true);
+    if (!name.ok) {
+      showFileNameError(badNameDownloadMessage(name.error, state.fileName));
+      focusFileName();
+      return;
+    }
+    var doc = Model.currentDoc(state.history);
+    var r = Model.saveOntology(doc);
+    if (!r.ok) {
+      if (r.error.code === 'missing-targets') {
+        showMessage(missingTargetsDownloadMessage(state.fileName, r.error.count), { error: true });
+      } else {
+        showMessage(writeFailedMessage(state.fileName), { error: true });
+      }
+      return;
+    }
+    try {
+      startDownload(r.text, state.fileName);
+    } catch (e) {
+      showMessage(downloadFailedMessage(state.fileName), { error: true });
+      return;
+    }
+    state.history = Model.markSaved(state.history);
+    render();
+    showMessage(downloadedMessage(state.fileName, doc));
+  }
+
+  // ------------------------------------------------------------ shortcuts
+
+  /*
+   * Ctrl/Cmd+S downloads, wherever focus is (in the file name box, the
+   * typed name is taken into use first). The browser's own save dialog is
+   * always prevented, even when the download is refused or the key is
+   * held down; a held key downloads only once. Ctrl+Shift+S is left to the
+   * browser. In the file name box, Enter takes the name into use and
+   * Escape puts back the name in use. Ctrl/Cmd+Z in the box is left to the
+   * box's own text undo (Task 14 must keep it so when it adds undo here).
+   */
+  function onKeyDown(e) {
+    if (isSaveShortcut(e)) {
+      e.preventDefault();
+      if (e.repeat) return;
+      onDownload();
+      return;
+    }
+    if (e.target !== el.fileName || e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter') {
+      commitFileName(false);
+    } else if (e.key === 'Escape') {
+      if (restoreFileName()) e.preventDefault();
+    }
+  }
+
   // ------------------------------------------------------------- render
 
+  // The name last written into the file name box. The box is only written
+  // when state.fileName has changed since, so a render never overwrites
+  // what is being typed.
+  var writtenName = null;
+
+  function setFileNameBox(text) {
+    el.fileName.value = text;
+    el.fileName.size = fileNameBoxSize(text);
+  }
+
+  // Makes the next render write state.fileName into the box, and clears
+  // any problem shown on it.
+  function resetFileNameBox() {
+    writtenName = null;
+    lastCommitText = null;
+    el.fileName.removeAttribute('aria-invalid');
+  }
+
   function renderFileName() {
-    el.fileName.textContent = state.fileName;
-    el.fileName.parentNode.title = state.fileName;
+    if (writtenName !== state.fileName) {
+      setFileNameBox(state.fileName);
+      writtenName = state.fileName;
+      // The name in use counts as checked, so leaving the box unchanged
+      // shows no problem, but any other text (even text checked before
+      // this file opened) is checked when the box is left.
+      lastCommitText = state.fileName;
+    }
+    // The tooltip shows the name in use (not what is being typed), in full
+    // when the box cuts it short.
+    el.fileStatus.title = state.fileName;
     document.title = state.fileName + ' \u2013 ' + APP_TITLE;
   }
 
@@ -1732,15 +2152,21 @@
 
   el.btnNew.addEventListener('click', onNew);
   el.btnUpload.addEventListener('click', onUploadClick);
+  el.btnDownload.addEventListener('click', onDownload);
   el.fileInput.addEventListener('change', onFileChosen);
+  el.fileName.addEventListener('change', onFileNameChange);
+  el.fileName.addEventListener('input', onFileNameInput);
   el.btnCloseNotice.addEventListener('click', onCloseNotice);
   document.addEventListener('dragenter', onDragEnter);
   document.addEventListener('dragover', onDragOver);
   document.addEventListener('dragleave', onDragLeave);
   document.addEventListener('drop', onDrop);
+  // The one keydown listener for every shortcut (Task 14 adds undo and
+  // redo to onKeyDown).
+  document.addEventListener('keydown', onKeyDown);
 
-  // Later: one keydown listener on document for the undo, redo and save
-  // shortcuts.
+  el.btnDownload.title = downloadTitle(typeof navigator === 'undefined' ? '' :
+    ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || ''));
 
   // Start-up: as if New had been pressed, but without the message (D1).
   openDoc({ nodes: [] }, DEFAULT_FILE_NAME, false);

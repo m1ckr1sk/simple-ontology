@@ -88,9 +88,38 @@ button:hover {
   text-align: right;
   font-weight: normal;
   color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
+}
+
+/* The file name box. app.js sets its size attribute from the name's length
+   (14 to 36 characters); a longer name is cut with "…" until focused. */
+#file-name {
+  font: inherit;
+  font-size: 1rem;
+  color: var(--text);
+  background: #fff;
+  border: 1px solid var(--button-border);
+  border-radius: 4px;
+  padding: 0.5rem;
+  min-height: 2.75rem;
+  max-width: min(24rem, 40vw);
   text-overflow: ellipsis;
+  cursor: text;
+}
+
+#file-name:hover {
+  border-color: var(--text);
+}
+
+#file-name:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* A name that can't be used: a thicker red border (padding 1px less, so
+   the box keeps its size). The message line says what is wrong. */
+#file-name[aria-invalid="true"] {
+  border: 2px solid #cf222e;
+  padding: calc(0.5rem - 1px);
 }
 
 /* ---------------------------------------------------------------- messages */
@@ -170,6 +199,10 @@ body.is-opening * {
   position: relative;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
+  /* The column may shrink below the graph's canvases, so the graph follows
+     the page's width (for example when a scrollbar appears) and the graph
+     library then resizes the canvases to match. */
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   background: #fff;
@@ -315,6 +348,17 @@ body.is-opening * {
 
 /* Narrow screens: header, messages, graph and panel stack; the page scrolls. */
 @media (max-width: 47.999rem) {
+  /* The file name gets a row of its own, the full width of the toolbar. */
+  #file-status {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  #file-name {
+    width: 100%;
+    max-width: none;
+  }
+
   #graph-area {
     height: max(20rem, 60vh);
   }

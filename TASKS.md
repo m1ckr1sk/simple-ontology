@@ -288,7 +288,30 @@ The Network layout libraries (cytoscape-fcose 2.2.0, cose-base 2.2.0 and layout-
 
 ## Task 9: Download
 
-Status: Not started
+Status: Done. The Task 8 follow-ups are included.
+
+**Decisions (user, Task 9):**
+
+- Invalid file names are refused with a clear error, never fixed automatically. The text stays in the box, which is marked red, and the message says what's wrong. Escape puts back the last good name, and Download is refused until the name is fixed.
+- Agreed design points:
+  - `.json` is added when missing, with a short message (`animals` becomes `animals.json`, `notes.txt` becomes `notes.txt.json`).
+  - A typed name takes effect on Enter or blur, and before every download.
+  - Ctrl/Cmd+S works wherever focus is, never opens the browser's own dialog, and holding it down downloads only once.
+  - Download stays enabled and explains a refusal when there are connections to missing nodes.
+  - `markSaved` is called after a download has started. A cancelled browser "save as" dialog can't be detected.
+
+**Design:**
+
+- `Model.saveOntology(doc)` returns `{ok, text}` or `{ok:false, error}` and never throws.
+- The download uses a Blob, an object URL and a temporary `<a download>`; the URL is revoked after 60 s.
+- One `keydown` listener on `document`, using the helper `isSaveShortcut(e)`.
+- `#file-name` becomes a labelled text input. Its tooltip is on `#file-status`, by id.
+- Task 8 follow-ups:
+  - destroy and recreate the Cytoscape instance on a full redraw;
+  - a test for a throw inside `stop`;
+  - the internals comment;
+  - `control-point-distances: 0` in the edge style, and fallback edges in file order;
+  - the comment nits.
 
 - **User can:** save the ontology by pressing Download or Ctrl/Cmd+S, and rename the file in the toolbar before saving.
 - **Spec:** Opening and saving files, row "Download", and bullets 1, 2 and 4.
@@ -300,6 +323,27 @@ Status: Not started
   - The output is UTF-8 with two-space indentation.
   - Start of AC 9: a downloaded file uploads again in Chrome and shows the same content. All other browsers are checked in Task 24.
 - **UX design:** Yes. **Very small:** No.
+
+**Results (Task 9):**
+
+- `node --test`: 820 tests, all pass.
+- The tester's browser script passed 46/46 in Chrome and Edge, with the page opened both as a file and over http. The layout has no sideways scroll at 360, 320 or 767 px.
+- Passed: AC 2, AC 3 (unknown fields part) and the Chrome and Edge part of AC 9.
+- Fix rounds:
+  - Round 1: the last committed name now resets when a file opens, Escape advice is no longer offered for an unusable uploaded name, and a 15 px sideways scroll at 360 px is gone.
+  - Round 2: Escape advice is now dropped whenever the name in use fails the checks, bidi controls included.
+- The code reviewer found no Must fix.
+
+**Known limits:**
+
+- A cancelled browser "save as" dialog still counts as saved.
+- While an IME is composing, Ctrl+S may open the browser's own save dialog.
+
+**Check by hand:**
+
+- Firefox and Safari, done in Task 24.
+- A browser set to ask where to save each file.
+- A screen reader announcing the file name box and its errors.
 
 ## Task 10: Settle connections to missing nodes
 

@@ -669,6 +669,28 @@
     return lines.join('\n') + '\n';
   }
 
+  /*
+   * saveOntology(doc) -> { ok: true, text } | { ok: false, error }
+   * The file text to download: text is exactly serializeOntology(doc).
+   * Refused while any connection goes to a node that is not in the doc
+   * (error.code 'missing-targets', error.count = how many such connections),
+   * or if the text cannot be written ('write-failed'). Never throws and
+   * never changes doc.
+   */
+  function saveOntology(doc) {
+    try {
+      var count = findMissingTargets(doc).length;
+      if (count > 0) {
+        return fail(makeError('missing-targets', count === 1
+          ? '1 connection goes to a node that is not in the file.'
+          : count + ' connections go to nodes that are not in the file.', { count: count }));
+      }
+      return { ok: true, text: serializeOntology(doc) };
+    } catch (e) {
+      return fail(makeError('write-failed', 'The file could not be written.'));
+    }
+  }
+
   /* ------------------------------------------------- edit rules: nodes */
 
   /*
@@ -1381,7 +1403,9 @@
     return isHistory(history) && history.at !== history.savedAt;
   }
 
-  // markSaved(history) -> history: call after a download.
+  // markSaved(history) -> history: call after a download has started
+  // (after saveOntology succeeds). A cancelled browser save dialog can't be
+  // detected, so the history counts as saved from then on.
   function markSaved(history) {
     if (!isHistory(history) || history.savedAt === history.at) return history;
     return makeHistory(history.docs, history.steps, history.at, history.at);
@@ -1390,6 +1414,7 @@
   var api = {
     parseOntology: parseOntology,
     serializeOntology: serializeOntology,
+    saveOntology: saveOntology,
     findMissingTargets: findMissingTargets,
     canSave: canSave,
     checkNodeName: checkNodeName,

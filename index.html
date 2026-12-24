@@ -17,10 +17,11 @@
     <div class="toolbar-group" id="group-file">
       <button type="button" id="btn-new" title="Start a new, empty ontology">New</button>
       <button type="button" id="btn-upload" title="Open a .json ontology file from your computer">Upload</button>
+      <button type="button" id="btn-download" aria-keyshortcuts="Control+S Meta+S">Download</button>
       <input type="file" id="file-input" accept=".json,application/json" hidden aria-label="Choose an ontology file to upload">
     </div>
-    <div id="file-status">
-      <span class="visually-hidden">File: </span><span id="file-name">ontology.json</span>
+    <div id="file-status" title="ontology.json">
+      <label for="file-name" class="visually-hidden">File name</label><input type="text" id="file-name" value="ontology.json" spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="done">
     </div>
   </header>
 

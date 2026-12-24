@@ -92,16 +92,17 @@ function headerHtml() {
 }
 
 // Updated in Task 8: Upload joins New. Task 9 adds Download.
-test('T7: the header has exactly two buttons, New and Upload', () => {
+test('T7: the header has exactly three buttons, New, Upload and Download', () => {
   const buttons = [...headerHtml().matchAll(/<button\b[^>]*>/gi)].map(m => m[0]);
-  assert.strictEqual(buttons.length, 2, buttons.join('\n'));
+  assert.strictEqual(buttons.length, 3, buttons.join('\n'));
   assert.match(buttons[0], /\bid="btn-new"/);
   assert.match(buttons[1], /\bid="btn-upload"/);
+  assert.match(buttons[2], /\bid="btn-download"/);
   for (const b of buttons) assert.match(b, /\btype="button"/);
   // Outside the header, only the changes notice's Close button (Task 8).
   const all = [...HTML.matchAll(/<button\b[^>]*>/gi)].map(m => m[0]);
-  assert.strictEqual(all.length, 3, all.join('\n'));
-  assert.match(all[2], /\bid="btn-close-notice"/);
+  assert.strictEqual(all.length, 4, all.join('\n'));
+  assert.match(all[3], /\bid="btn-close-notice"/);
 });
 
 test('T7: the page has the required ids', () => {
@@ -123,17 +124,22 @@ test('T7: the message line is the only live region', () => {
   assert.strictEqual([...HTML.matchAll(/\brole="status"/gi)].length, 1);
 });
 
-test('T7: no toolbar role and the file name is plain text', () => {
+// Updated in Task 9: the file name is a labelled text input.
+test('T7: no toolbar role and the file name is a labelled text input', () => {
   assert.doesNotMatch(HTML, /role="toolbar"/i);
-  assert.match(tagWithId('file-name'), /^<span\b/i);
-  // Task 8: the only <input> is Upload's hidden file input. Update in
-  // Task 9: the editable file name adds another.
+  assert.match(tagWithId('file-name'), /^<input\b/i);
+  // Task 8: Upload's hidden file input. Task 9: the editable file name.
   const inputs = [...HTML.matchAll(/<input\b[^>]*>/gi)].map(m => m[0]);
-  assert.strictEqual(inputs.length, 1, inputs.join('\n'));
+  assert.strictEqual(inputs.length, 2, inputs.join('\n'));
   assert.match(inputs[0], /\bid="file-input"/);
   assert.match(inputs[0], /\btype="file"/);
   assert.match(inputs[0], /\shidden\b/);
   assert.match(inputs[0], /\baccept="\.json,application\/json"/);
+  assert.match(inputs[1], /\bid="file-name"/);
+  assert.match(inputs[1], /\btype="text"/);
+  const label = HTML.match(/<label\b[^>]*\bfor="file-name"[^>]*>([\s\S]*?)<\/label>/i);
+  assert.ok(label, 'no label for the file name');
+  assert.strictEqual(label[1].trim(), 'File name');
 });
 
 // Updated in Task 8: the graph libraries load first.

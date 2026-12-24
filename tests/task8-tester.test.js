@@ -420,14 +420,17 @@ function boot(opts) {
     return e;
   }
   for (const id of ['btn-new', 'btn-upload', 'file-input', 'file-name', 'messages', 'open-notice', 'open-notice-heading', 'open-notice-list',
-    'open-notice-footer', 'btn-close-notice', 'graph-area', 'graph', 'graph-empty', 'status-line', 'drop-overlay']) els[id] = mk(id);
+    'open-notice-footer', 'btn-close-notice', 'graph-area', 'graph', 'graph-empty', 'status-line', 'drop-overlay',
+    'btn-download', 'file-status']) els[id] = mk(id);
   els['open-notice'].hidden = true;
   els['drop-overlay'].hidden = true;
   document.title = 'ontology.json \u2013 Ontology graph editor';
 
   // Recording stand-in for Cytoscape. Layout puts nodes at stable positions
   // derived from the ids it was given, so "same input" means "same picture".
-  const rec = { created: 0, layouts: [], adds: 0, removes: 0, nodes: [], edges: [], restores: 0, removedCollections: 0 };
+  // Task 9: each full redraw destroys the instance (rec.destroys) and makes
+  // a new one (rec.created); destroying empties the graph.
+  const rec = { created: 0, destroys: 0, layouts: [], adds: 0, removes: 0, nodes: [], edges: [], restores: 0, removedCollections: 0 };
   // With o.stopLayout the layout places the nodes and calls stop() before
   // run() returns, as Cytoscape's dagre layout does.
   const wrapEl = x => ({ id: () => x.data.id, data: k => (k === undefined ? x.data : x.data[k]), position: () => x.position || { x: 0, y: 0 } });
@@ -464,7 +467,8 @@ function boot(opts) {
         };
       },
       edges: sel => coll(sel === '[?rank]' ? rec.edges.filter(x => x.data.rank) : sel === undefined ? rec.edges : (() => { throw new Error('unexpected selector ' + sel); })()),
-      fit() {}, zoom(v) { if (v === undefined) return z; z = v; return cy; }, center() {}, resize() {}
+      fit() {}, zoom(v) { if (v === undefined) return z; z = v; return cy; }, center() {}, resize() {},
+      destroy() { rec.destroys++; rec.nodes = []; rec.edges = []; }
     };
     return cy;
   }
@@ -512,7 +516,7 @@ function boot(opts) {
     return e;
   }
   const view = () => ({
-    msg: els.messages.textContent, error: /is-error/.test(els.messages.className), file: els['file-name'].textContent, title: document.title,
+    msg: els.messages.textContent, error: /is-error/.test(els.messages.className), file: els['file-name'].value, title: document.title,
     status: els['status-line'].textContent, graphLabel: els.graph.getAttribute('aria-label'), emptyHidden: els['graph-empty'].hidden,
     noticeHidden: els['open-notice'].hidden, noticeHeading: els['open-notice-heading'].textContent,
     busy: els['graph-area'].getAttribute('aria-busy'),

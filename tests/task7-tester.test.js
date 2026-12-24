@@ -163,9 +163,10 @@ test('T7-tester: exactly one h1, hidden, "Ontology graph editor"', () => {
 
 // Updated in Task 8: Upload, its hidden file input, and the changes
 // notice's Close button and scrollable list (hidden until a file opens).
-test('T7-tester: controls are New, Upload (+ hidden file input) and the notice; New keeps its tooltip and label', () => {
+// Updated in Task 9: Download and the file name box.
+test('T7-tester: controls are New, Upload, Download (+ hidden file input), the file name and the notice; New keeps its tooltip and label', () => {
   const focusable = HTML.match(/<(button|input|select|textarea|a\s[^>]*href|summary|details|iframe)\b|tabindex=|contenteditable/gi) || [];
-  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button', '<button', '<input', '<button', 'tabindex=']);
+  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button', '<button', '<button', '<input', '<input', '<button', 'tabindex=']);
   const b = HTML.match(/<button\b([^>]*)>([\s\S]*?)<\/button>/i);
   assert.strictEqual(b[2].trim(), 'New');
   assert.match(b[1], /title="Start a new, empty ontology"/);
@@ -175,16 +176,18 @@ test('T7-tester: controls are New, Upload (+ hidden file input) and the notice; 
 
 test('T7-tester: toolbar has no controls for later tasks (Upload, Download, Node, Undo, Search...)', () => {
   const header = HTML.match(/<header\b[\s\S]*?<\/header>/i)[0];
-  for (const w of ['Download', '+ Node', 'Hierarchy', 'Network', 'Rearrange', 'Search', 'Undo', 'Redo', 'Fit']) {
+  // Task 9: Download is now in the toolbar.
+  for (const w of ['+ Node', 'Hierarchy', 'Network', 'Rearrange', 'Search', 'Undo', 'Redo', 'Fit']) {
     assert.ok(!header.includes(w), 'header mentions ' + w);
   }
 });
 
-test('T7-tester: file name shown as plain text with hidden "File: " prefix', () => {
-  assert.strictEqual(strip(innerOf('file-name')), 'ontology.json');
+// Updated in Task 9: the file name is a text input with a hidden label.
+test('T7-tester: file name is a text input with a hidden "File name" label', () => {
   const fs1 = innerOf('file-status');
-  assert.match(fs1, /<span class="visually-hidden">File: <\/span><span id="file-name">ontology\.json<\/span>/);
-  assert.strictEqual(tagWithId('file-name')[1].toLowerCase(), 'span');
+  assert.match(fs1, /^\s*<label for="file-name" class="visually-hidden">File name<\/label><input type="text" id="file-name" value="ontology\.json"[^>]*>\s*$/);
+  assert.strictEqual(tagWithId('file-name')[1].toLowerCase(), 'input');
+  assert.doesNotMatch(tagWithId('file-name')[0], /aria-label|maxlength|placeholder|title=/);
 });
 
 test('T7-tester: message line is role=status and empty in the HTML', () => {
@@ -250,9 +253,11 @@ test('T7-tester: no ES modules (double-click / file:// support)', () => {
   assert.doesNotMatch(APP_SRC, /\bimport\(/);
 });
 
-test('T7-tester: app.js has no confirm box and no Ctrl+N / keydown shortcut yet', () => {
+// Updated in Task 9: one keydown listener (Ctrl/Cmd+S).
+test('T7-tester: no confirm box, no beforeunload, and only keydown', () => {
   assert.doesNotMatch(APP_SRC, /\bconfirm\s*\(|\balert\s*\(|\bprompt\s*\(/);
-  assert.doesNotMatch(APP_SRC, /addEventListener\(\s*['"]key(down|up|press)/);
+  assert.doesNotMatch(APP_SRC, /addEventListener\(\s*['"]key(up|press)/);
+  assert.strictEqual((APP_SRC.match(/addEventListener\(\s*['"]keydown/g) || []).length, 1);
   assert.doesNotMatch(APP_SRC, /onbeforeunload|beforeunload/);
 });
 
@@ -293,11 +298,13 @@ function bootPage() {
     'panel-empty', 'workspace', 'graph-area', 'file-status',
     // Task 8
     'btn-upload', 'file-input', 'open-notice', 'open-notice-heading', 'open-notice-list',
-    'open-notice-footer', 'btn-close-notice', 'drop-overlay'];
+    'open-notice-footer', 'btn-close-notice', 'drop-overlay',
+    // Task 9
+    'btn-download'];
   const els = {};
   for (const id of ids) els[id] = fakeEl(id);
   // HTML starting text
-  els['file-name'].textContent = 'ontology.json';
+  els['file-name'].value = 'ontology.json';
   els['status-line'].textContent = '0 nodes, 0 connections';
   const timers = [];
   const docListeners = {};
@@ -331,7 +338,7 @@ test('T7-tester: start-up (D1) - empty ontology.json, no message, empty-graph te
   const p = bootPage();
   p.flush();
   assert.strictEqual(p.els['messages'].textContent, '', 'no message at first load');
-  assert.strictEqual(p.els['file-name'].textContent, 'ontology.json');
+  assert.strictEqual(p.els['file-name'].value, 'ontology.json');
   assert.strictEqual(p.document.title, 'ontology.json \u2013 Ontology graph editor');
   assert.strictEqual(p.els['status-line'].textContent, '0 nodes, 0 connections');
   assert.strictEqual(p.els['graph-empty'].hidden, false);
@@ -343,8 +350,9 @@ test('T7-tester: start-up adds no globals besides OntologyModel and registers no
   const keys = Object.keys(p.ctx).filter(k => !['Intl', 'console', 'document', 'window', 'setTimeout',
     'clearTimeout', 'confirm', 'alert', 'OntologyModel'].includes(k));
   assert.deepStrictEqual(keys, []);
-  // Task 8 adds drag-and-drop listeners on document; still no key listener.
-  assert.deepStrictEqual(Object.keys(p.docListeners).filter(t => /^key/i.test(t)), []);
+  // Task 8 adds drag-and-drop listeners on document; Task 9 one keydown.
+  assert.deepStrictEqual(Object.keys(p.docListeners).filter(t => /^key/i.test(t)), ['keydown']);
+  assert.strictEqual(p.docListeners.keydown.length, 1);
 });
 
 test('T7-tester: New shows the agreed message, keeps the counts and asks nothing', () => {
@@ -353,7 +361,7 @@ test('T7-tester: New shows the agreed message, keeps the counts and asks nothing
   assert.strictEqual(p.els['messages'].textContent, '', 'cleared first');
   p.flush();
   assert.strictEqual(p.els['messages'].textContent, 'Started a new, empty ontology called ontology.json.');
-  assert.strictEqual(p.els['file-name'].textContent, 'ontology.json');
+  assert.strictEqual(p.els['file-name'].value, 'ontology.json');
   assert.strictEqual(p.els['status-line'].textContent, '0 nodes, 0 connections');
   assert.strictEqual(p.els['graph-empty'].hidden, false);
   assert.strictEqual(p.document.title, 'ontology.json \u2013 Ontology graph editor');
@@ -385,5 +393,5 @@ test('T7-tester: rapid double press leaves exactly one message (earlier timer ca
 
 test('T7-tester: file-status tooltip carries the full file name (for ellipsis)', () => {
   const p = bootPage();
-  assert.strictEqual(p.els['file-name'].parentNode.title, 'ontology.json');
+  assert.strictEqual(p.els['file-status'].title, 'ontology.json');
 });

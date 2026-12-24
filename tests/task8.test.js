@@ -454,9 +454,12 @@ function fakeEl(id, doc) {
 // log.noStop makes run() return without calling stop.
 // log.boundingBoxCalls counts label size requests (there must be none);
 // log.styleSteps records each edge style as [id, 'removed' | 'in graph'].
+// Task 9: each full redraw destroys the old instance (log.destroys counts
+// them; its resize handlers go with it) and makes a new one (log.created).
 function fakeCytoscape(log) {
   return function cytoscape(opts) {
     log.opts = opts;
+    log.created++;
     let nodes = [];
     let edges = [];
     let zoom = 1;
@@ -515,6 +518,7 @@ function fakeCytoscape(log) {
       zoom(z) { if (z === undefined) return zoom; zoom = z; log.zooms.push(z); return cy; },
       center() { log.centers++; },
       resize() { log.resizes++; },
+      destroy() { log.destroys++; log.handlers = {}; log.styles = {}; nodes = []; edges = []; },
       get nodeList() { return nodes; },
       get edgeList() { return edges; }
     };
@@ -539,7 +543,7 @@ function bootPage8(options) {
   const opts = options || {};
   const ids = ['btn-new', 'btn-upload', 'file-input', 'file-name', 'messages', 'open-notice', 'open-notice-heading',
     'open-notice-list', 'open-notice-footer', 'btn-close-notice', 'graph-area', 'graph', 'graph-empty', 'status-line',
-    'drop-overlay', 'file-status', 'panel', 'panel-empty', 'workspace'];
+    'drop-overlay', 'file-status', 'panel', 'panel-empty', 'workspace', 'btn-download'];
   const els = {};
   const document = {
     title: 'ontology.json \u2013 Ontology graph editor',
@@ -559,7 +563,7 @@ function bootPage8(options) {
   const winListeners = {};
   let timers = [];
   const log = { layouts: [], batches: 0, fits: 0, zooms: [], centers: 0, resizes: 0, selectors: [], fitZoom: 3, handlers: {}, styles: {}, histories: [],
-    boundingBoxCalls: 0, styleSteps: [], collections: [] };
+    boundingBoxCalls: 0, styleSteps: [], collections: [], created: 0, destroys: 0 };
   const ctx = vm.createContext({
     Intl, console, Promise, Set, Array, JSON, Math, Object, Number, String, Error,
     document,
@@ -607,7 +611,7 @@ function bootPage8(options) {
     return e;
   }
   const view = () => ({
-    msg: els.messages.textContent, msgClass: els.messages.className, file: els['file-name'].textContent,
+    msg: els.messages.textContent, msgClass: els.messages.className, file: els['file-name'].value,
     title: document.title, status: els['status-line'].textContent, noticeHidden: els['open-notice'].hidden,
     graphLabel: els.graph.getAttribute('aria-label'), emptyHidden: els['graph-empty'].hidden
   });
@@ -619,7 +623,7 @@ test('T8 page: start-up draws nothing and creates no graph', async () => {
   assert.strictEqual(p.log.cy, undefined, 'graph is created lazily');
   assert.strictEqual(p.view().graphLabel, 'Graph of ontology.json: no nodes yet.');
   assert.strictEqual(p.timers().length, 0);
-  assert.deepStrictEqual(Object.keys(p.docListeners).sort(), ['dragenter', 'dragleave', 'dragover', 'drop']);
+  assert.deepStrictEqual(Object.keys(p.docListeners).sort(), ['dragenter', 'dragleave', 'dragover', 'drop', 'keydown']);
 });
 
 test('T8 page: Upload opens the picker; choosing animals.json opens and draws it', async () => {
@@ -1513,16 +1517,20 @@ test('T8 fix 2 page: an error inside a graph batch still ends the batch', async 
   let open = 0;
   p.choose(fakeFile('animals.json', ANIMALS));
   await p.settle();
-  const cy = p.log.cy;
-  // Like Cytoscape's batch: the batch only ends if fn returns.
-  cy.batch = fn => { open++; fn(); open--; };
-  const add = cy.add;
-  cy.add = () => { throw new Error('boom'); };
+  // Task 9: every redraw uses a new instance, so the next ones are broken.
+  const make = p.ctx.cytoscape;
+  p.ctx.cytoscape = o => {
+    const cy = make(o);
+    // Like Cytoscape's batch: the batch only ends if fn returns.
+    cy.batch = fn => { open++; fn(); open--; };
+    cy.add = () => { throw new Error('boom'); };
+    return cy;
+  };
   p.choose(fakeFile('other.json', fileText([fileNode('X')])));
   await p.settle();
   assert.strictEqual(open, 0);
   assert.strictEqual(p.view().msg, app.drawFailedMessage('other.json'));
-  cy.add = add;
+  p.ctx.cytoscape = make;
 });
 
 test('T8 fix 3: 1,000 connections between the same two nodes route quickly, and a few still route clear', () => {
