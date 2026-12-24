@@ -358,7 +358,8 @@ test('T8 tester: notice content, graph label and bidi-safe file names', () => {
   assert.strictEqual(c.heading, 'Changes made while opening warn.json');
   assert.deepStrictEqual(c.items, r.warnings.map(w => w.message));
   assert.strictEqual(c.footer, 'The file on your computer has not been changed.');
-  assert.strictEqual(app.graphLabel('animals.json', animalsDoc()), 'Graph of animals.json, arranged as a hierarchy: 4 nodes, 4 connections.');
+  // Task 12: the label names the layout and the ranking label.
+  assert.strictEqual(app.graphLabel('animals.json', animalsDoc()), 'Graph of animals.json, arranged as a hierarchy ranked by "is a": 4 nodes, 4 connections.');
   assert.strictEqual(app.graphLabel('ontology.json', { nodes: [] }), 'Graph of ontology.json: no nodes yet.');
   const evil = 'a\u202Enosj.txt';
   for (const msg of [app.notJsonMessage(evil), app.openingMessage(evil), app.graphLabel(evil, { nodes: [] })]) {
@@ -487,6 +488,7 @@ function boot(opts) {
     addEventListener() {}
   });
   ctx.window = ctx;
+  ctx.cytoscapeFcose = function () {}; // Task 12: the Network layout library has loaded
   if (!o.noLib) ctx.cytoscape = cytoscape;
   vm.runInContext(MODEL_SRC, ctx);
   if (o.patchModel) o.patchModel(ctx.OntologyModel);
@@ -549,7 +551,7 @@ test('T8 tester page: choosing animals.json draws it and keeps focus on Upload',
   assert.strictEqual(v.file, 'animals.json');
   assert.strictEqual(v.title, 'animals.json \u2013 Ontology graph editor');
   assert.strictEqual(v.status, '4 nodes, 4 connections');
-  assert.strictEqual(v.graphLabel, 'Graph of animals.json, arranged as a hierarchy: 4 nodes, 4 connections.');
+  assert.strictEqual(v.graphLabel, 'Graph of animals.json, arranged as a hierarchy ranked by "is a": 4 nodes, 4 connections.'); // Task 12 wording
   assert.strictEqual(v.emptyHidden, true);
   assert.strictEqual(v.busy, null);
   assert.strictEqual(p.document.activeElement, p.els['btn-upload']);
@@ -658,7 +660,8 @@ test('T8 tester page: missing targets are mentioned, counted and not drawn', asy
   assert.strictEqual(p.rec.edges.length, 1);
   p.choose(p.file('m1.json', fileText([fileNode('A', [['Ghost']])])));
   await p.settle();
-  assert.strictEqual(p.view().msg, 'Opened m1.json: 1 node, 1 connection. 1 connection goes to a node that is not in the file, so it is not drawn. Fix it in "Connections to missing nodes" before downloading.');
+  // Task 12: no drawn "is a" connection, so it opens in Network.
+  assert.strictEqual(p.view().msg, 'Opened m1.json: 1 node, 1 connection. Shown as a network, as it has no "is a" connections. 1 connection goes to a node that is not in the file, so it is not drawn. Fix it in "Connections to missing nodes" before downloading.');
 });
 
 test('T8 tester page: the changes notice appears, survives a refusal, goes on New and on a clean file', async () => {
@@ -666,7 +669,7 @@ test('T8 tester page: the changes notice appears, survives a refusal, goes on Ne
   p.choose(p.file('warn.json', WARN_TEXT));
   await p.settle();
   let v = p.view();
-  assert.strictEqual(v.msg, 'Opened warn.json: 2 nodes, 1 connection. The tool made changes while opening it; they are listed below.');
+  assert.strictEqual(v.msg, 'Opened warn.json: 2 nodes, 1 connection. Shown as a network, as it has no "is a" connections. The tool made changes while opening it; they are listed below.');
   assert.strictEqual(v.noticeHidden, false);
   assert.strictEqual(v.noticeHeading, 'Changes made while opening warn.json');
   assert.ok(p.els['open-notice-list'].children.length >= 2);
@@ -718,7 +721,7 @@ test('T8 tester page: the later of two quickly chosen files wins', async () => {
   await p.settle();
   const v = p.view();
   assert.strictEqual(v.file, 'fast.json', 'the earlier read finishing late must not replace the later file');
-  assert.strictEqual(v.msg, 'Opened fast.json: 1 node, 0 connections.');
+  assert.strictEqual(v.msg, 'Opened fast.json: 1 node, 0 connections. Shown as a network, as it has no "is a" connections.'); // Task 12: opens in Network
   assert.deepStrictEqual(v.drawn, ['nOnly']);
   assert.strictEqual(v.busy, null);
 });

@@ -450,6 +450,7 @@ function boot(opts) {
     addEventListener() {}
   });
   ctx.window = ctx;
+  ctx.cytoscapeFcose = function () {}; // Task 12: the Network layout library has loaded
   ctx.cytoscape = cytoscape;
   vm.runInContext(MODEL_SRC, ctx);
   const M = ctx.OntologyModel;
@@ -563,7 +564,7 @@ test('T9 tester page: start of AC 9 - the downloaded file uploads again with the
   const saved = p.downloaded()[0].text;
   const before = Model.currentDoc(p.lastHistory());
   await p.open('dirty.json', saved);
-  assert.strictEqual(p.msg(), 'Opened dirty.json: 1 node, 1 connection.');
+  assert.strictEqual(p.msg(), 'Opened dirty.json: 1 node, 1 connection. Shown as a network, as it has no "is a" connections.'); // Task 12: opens in Network
   assert.strictEqual(p.els['open-notice'].hidden, true);
   assert.strictEqual(p.unsaved(), false);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(Model.currentDoc(p.lastHistory()))), JSON.parse(JSON.stringify(before)));

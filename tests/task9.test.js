@@ -475,6 +475,7 @@ function bootPage(options) {
     addEventListener() {}
   });
   ctx.window = ctx;
+  ctx.cytoscapeFcose = function () {}; // Task 12: the Network layout library has loaded
   ctx.cytoscape = fakeCytoscape(log);
   vm.runInContext(MODEL_SRC, ctx, { filename: 'model.js' });
   const M = ctx.OntologyModel;
@@ -702,7 +703,7 @@ test('T9 page: renaming in the box (Enter or blur) changes the name, tooltip, ti
   assert.deepStrictEqual(p.view(), {
     msg: msgBefore, error: false, box: 'my file.json', invalid: null, tooltip: 'my file.json',
     title: 'my file.json \u2013 Ontology graph editor',
-    graphLabel: 'Graph of my file.json, arranged as a hierarchy: 4 nodes, 4 connections.'
+    graphLabel: 'Graph of my file.json, arranged as a hierarchy ranked by "is a": 4 nodes, 4 connections.' // Task 12 wording
   });
   assert.strictEqual(p.document.activeElement, p.els['file-name'], 'focus stays');
   assert.strictEqual(p.log.current, history, 'no new history: not an edit');
@@ -750,7 +751,7 @@ test('T9 page: an unusable name is refused, never fixed, and nothing changes; fo
   assert.deepStrictEqual(p.view(), {
     msg: 'File names can\'t contain these characters: / Remove them, or press Escape to keep animals.json.', error: true,
     box: 'a/b', invalid: 'true', tooltip: 'animals.json', title: 'animals.json \u2013 Ontology graph editor',
-    graphLabel: 'Graph of animals.json, arranged as a hierarchy: 4 nodes, 4 connections.'
+    graphLabel: 'Graph of animals.json, arranged as a hierarchy ranked by "is a": 4 nodes, 4 connections.' // Task 12 wording
   });
   assert.strictEqual(p.document.activeElement, null);
   // Fixing it clears the problem and its message.

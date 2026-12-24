@@ -8,6 +8,9 @@
   <link rel="stylesheet" href="style.css">
   <script src="lib/cytoscape.min.js" defer></script>
   <script src="lib/cytoscape-dagre.min.js" defer></script>
+  <script src="lib/layout-base.js" defer></script>
+  <script src="lib/cose-base.js" defer></script>
+  <script src="lib/cytoscape-fcose.js" defer></script>
   <script src="model.js" defer></script>
   <script src="app.js" defer></script>
 </head>
@@ -20,6 +23,14 @@
       <button type="button" id="btn-download" aria-keyshortcuts="Control+S Meta+S">Download</button>
       <input type="file" id="file-input" accept=".json,application/json" hidden aria-label="Choose an ontology file to upload">
       <span id="download-note" hidden></span>
+    </div>
+    <div class="toolbar-group" id="group-layout" hidden>
+      <fieldset id="layout-choice">
+        <legend class="visually-hidden">Layout</legend>
+        <label class="layout-option" title="General concepts at the top, specific ones below"><input type="radio" name="layout" value="hierarchy" id="layout-hierarchy"><span>Hierarchy</span></label>
+        <label class="layout-option" title="Connected nodes sit close together"><input type="radio" name="layout" value="network" id="layout-network" checked><span>Network</span></label>
+      </fieldset>
+      <span id="rank-by" title="Connections with this label decide which nodes go higher. Other connections are still drawn." hidden><label for="rank-label">Rank by</label><select id="rank-label"></select></span>
     </div>
     <div id="file-status" title="ontology.json">
       <label for="file-name" class="visually-hidden">File name</label><input type="text" id="file-name" value="ontology.json" spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="done">

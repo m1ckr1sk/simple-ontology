@@ -155,6 +155,7 @@ function bootPage(options) {
     addEventListener() {}
   });
   ctx.window = ctx;
+  ctx.cytoscapeFcose = function () {}; // Task 12: the Network layout library has loaded
   ctx.cytoscape = fakeCytoscape(log);
   vm.runInContext(MODEL_SRC, ctx, { filename: 'model.js' });
   const M = ctx.OntologyModel;
@@ -335,7 +336,8 @@ const CASES_TEXT = text([
 test('T10 tester page: AC 7 - opens, lists every connection to a missing name grouped by exact name, labels shown or "no label"', async () => {
   const p = bootPage();
   await p.open('cases.json', CASES_TEXT);
-  assert.match(p.msg(), /^Opened cases\.json: 2 nodes, 9 connections\. 8 connections go to nodes that are not in the file/);
+  // Task 12: no drawn "is a" connection, so it opens in Network.
+  assert.match(p.msg(), /^Opened cases\.json: 2 nodes, 9 connections\. Shown as a network, as it has no "is a" connections\. 8 connections go to nodes that are not in the file/);
   assert.strictEqual(p.isError(), false);
   assert.strictEqual(p.els['status-line'].textContent, '2 nodes, 9 connections (8 to missing nodes)');
   assert.strictEqual(p.els.problems.hidden, false);
@@ -534,7 +536,7 @@ test('T10 tester page: Download and Ctrl+S refused while listed (focus to headin
   assert.doesNotMatch(saved, /"(position|positions|x|y)"\s*:/);
   // re-open the download
   await p.open('cases.json', saved);
-  assert.strictEqual(p.msg(), 'Opened cases.json: 4 nodes, 6 connections.');
+  assert.strictEqual(p.msg(), 'Opened cases.json: 4 nodes, 6 connections. Shown as a network, as it has no "is a" connections.'); // Task 12: opens in Network
   assert.strictEqual(p.els.problems.hidden, true);
   const back = Model.parseOntology(saved);
   assert.strictEqual(back.changed, false);

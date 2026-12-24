@@ -300,9 +300,10 @@ test('T8: the notice content lists warnings in model order', () => {
   assert.strictEqual(c.footer, 'The file on your computer has not been changed.');
 });
 
+// Updated in Task 12: the label names the layout and the ranking label.
 test('T8: graph accessible name', () => {
   assert.strictEqual(app.graphLabel('animals.json', animalsDoc()),
-    'Graph of animals.json, arranged as a hierarchy: 4 nodes, 4 connections.');
+    'Graph of animals.json, arranged as a hierarchy ranked by "is a": 4 nodes, 4 connections.');
   assert.strictEqual(app.graphLabel('ontology.json', { nodes: [] }), 'Graph of ontology.json: no nodes yet.');
 });
 
@@ -578,6 +579,7 @@ function bootPage8(options) {
     addEventListener: (t, fn) => { (winListeners[t] = winListeners[t] || []).push(fn); }
   });
   ctx.window = ctx;
+  ctx.cytoscapeFcose = function () {}; // Task 12: the Network layout library has loaded
   if (!opts.noLibrary) ctx.cytoscape = fakeCytoscape(log);
   vm.runInContext(MODEL_SRC, ctx, { filename: 'model.js' });
   // Records every history the page starts, so tests can read its state.
@@ -645,7 +647,7 @@ test('T8 page: Upload opens the picker; choosing animals.json opens and draws it
   assert.deepStrictEqual(p.view(), {
     msg: 'Opened animals.json: 4 nodes, 4 connections.', msgClass: 'has-message', file: 'animals.json',
     title: 'animals.json \u2013 Ontology graph editor', status: '4 nodes, 4 connections', noticeHidden: true,
-    graphLabel: 'Graph of animals.json, arranged as a hierarchy: 4 nodes, 4 connections.', emptyHidden: true
+    graphLabel: 'Graph of animals.json, arranged as a hierarchy ranked by "is a": 4 nodes, 4 connections.', emptyHidden: true
   });
   assert.strictEqual(p.els['graph-area'].getAttribute('aria-busy'), null);
   assert.ok(!p.document.body.classList.set.has('is-opening'));
@@ -824,7 +826,8 @@ test('T8 page: the later file wins; New cancels a read in progress', async () =>
   slow.resolve();
   await p.settle();
   assert.strictEqual(p.view().file, 'fast.json', 'stale read ignored');
-  assert.strictEqual(p.view().msg, 'Opened fast.json: 1 node, 0 connections.');
+  // Task 12: a file with no "is a" connections opens in Network.
+  assert.strictEqual(p.view().msg, 'Opened fast.json: 1 node, 0 connections. Shown as a network, as it has no "is a" connections.');
   const slow2 = fakeFile('slow2.json', ANIMALS, { defer: true });
   p.choose(slow2);
   p.els['btn-new'].fire('click');
@@ -961,26 +964,26 @@ test('T8 fix: wrapLabel never splits a grapheme cluster (ZWJ emoji, combining ac
   assert.doesNotMatch(capped[0], /e\u2026|^\u0301/);
 });
 
-test('T8 fix: hierarchyNodeSep leaves room for the widest non-ranking label and its arrow', () => {
+test('T8 fix: labelGap (was hierarchyNodeSep) leaves room for the widest non-ranking label and its arrow', () => {
   const m6 = s => Array.from(s).length * 6;
   const edge = (label, rank, source, target) => ({ data: { source: source || 'nA', target: target || 'nB', label, rank: !!rank } });
   // max(40, min(widest, 120) + 4 + 2 * 16)
-  assert.strictEqual(app.hierarchyNodeSep([], m6), 40);
-  assert.strictEqual(app.hierarchyNodeSep(undefined, m6), 40);
-  assert.strictEqual(app.hierarchyNodeSep([edge('ab')], m6), 48, '12 + 36');
-  assert.strictEqual(app.hierarchyNodeSep([edge('a')], m6), 42);
-  assert.strictEqual(app.hierarchyNodeSep([edge('owns')], m6), 24 + 36);
+  assert.strictEqual(app.labelGap([], m6), 40);
+  assert.strictEqual(app.labelGap(undefined, m6), 40);
+  assert.strictEqual(app.labelGap([edge('ab')], m6), 48, '12 + 36');
+  assert.strictEqual(app.labelGap([edge('a')], m6), 42);
+  assert.strictEqual(app.labelGap([edge('owns')], m6), 24 + 36);
   // Labels are wrapped at spaces first: "is the legal owner" (108px) is the widest line.
-  assert.strictEqual(app.hierarchyNodeSep([edge('owns'), edge('is the legal owner of')], m6), 18 * 6 + 36);
+  assert.strictEqual(app.labelGap([edge('owns'), edge('is the legal owner of')], m6), 18 * 6 + 36);
   // The wrapped text in data.text is used when present.
-  assert.strictEqual(app.hierarchyNodeSep([{ data: { source: 'nA', target: 'nB', label: 'abcdefgh abcdefgh', text: 'abcdefgh\nabcdefgh', rank: false } }], m6), 48 + 36);
-  assert.strictEqual(app.hierarchyNodeSep([edge('x'.repeat(500))], m6), 120 + 36, 'capped by the wrap width');
-  assert.strictEqual(app.hierarchyNodeSep([edge('abc\nabcdefgh')], m6), 48 + 36, 'widest line');
+  assert.strictEqual(app.labelGap([{ data: { source: 'nA', target: 'nB', label: 'abcdefgh abcdefgh', text: 'abcdefgh\nabcdefgh', rank: false } }], m6), 48 + 36);
+  assert.strictEqual(app.labelGap([edge('x'.repeat(500))], m6), 120 + 36, 'capped by the wrap width');
+  assert.strictEqual(app.labelGap([edge('abc\nabcdefgh')], m6), 48 + 36, 'widest line');
   // Ranking edges, loops and unlabelled edges do not count.
-  assert.strictEqual(app.hierarchyNodeSep([edge('x'.repeat(30), true), edge('x'.repeat(30), false, 'nA', 'nA'), edge('')], m6), 40);
+  assert.strictEqual(app.labelGap([edge('x'.repeat(30), true), edge('x'.repeat(30), false, 'nA', 'nA'), edge('')], m6), 40);
   // Fractional widths round up; a throwing measure gives the minimum.
-  assert.strictEqual(app.hierarchyNodeSep([edge('ab')], () => 10.2), 11 + 36);
-  assert.strictEqual(app.hierarchyNodeSep([edge('ab')], () => { throw new Error('x'); }), 40);
+  assert.strictEqual(app.labelGap([edge('ab')], () => 10.2), 11 + 36);
+  assert.strictEqual(app.labelGap([edge('ab')], () => { throw new Error('x'); }), 40);
 });
 
 // ---- routeEdges (pure)
@@ -1021,8 +1024,8 @@ function assertClear(nodes, edges, routes) {
 }
 
 test('T8 fix: routeEdges - a clear edge stays straight and its label sits in the middle with room for the arrow', () => {
-  // Two nodes in a row, as far apart as hierarchyNodeSep makes them.
-  const sep = app.hierarchyNodeSep([{ data: { source: 'nPerson', target: 'nDog', label: 'owns', text: 'owns', rank: false } }], s => Array.from(s).length * 6);
+  // Two nodes in a row, as far apart as labelGap makes them.
+  const sep = app.labelGap([{ data: { source: 'nPerson', target: 'nDog', label: 'owns', text: 'owns', rank: false } }], s => Array.from(s).length * 6);
   const nodes = [rn('nPerson', 0, 0), rn('nDog', 31 + sep + 31, 0)];
   const edges = [re('nPerson', 'nDog', 'owns')];
   const routes = app.routeEdges(nodes, edges);

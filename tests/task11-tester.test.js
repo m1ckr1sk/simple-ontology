@@ -346,6 +346,7 @@ function bootPage(options) {
     addEventListener() {}
   });
   ctx.window = ctx;
+  ctx.cytoscapeFcose = function () {}; // Task 12: the Network layout library has loaded
   if (!opts.noLibrary) ctx.cytoscape = fakeCytoscape(log);
   vm.runInContext(MODEL_SRC, ctx, { filename: 'model.js' });
   vm.runInContext(APP_SRC, ctx, { filename: 'app.js' });

@@ -460,10 +460,33 @@ Status: Done
 
 ## Task 12: Network layout and layout switching
 
-Status: Not started
+Status: Done
+
+**Decisions (user, Task 12):**
+
+- Network starts from fcose's normal spectral start with a fixed seed (a seeded `Math.random` during the run), not from the Hierarchy positions. A browser check confirmed both problems with starting from Hierarchy. Trees kept the Hierarchy shape (y correlation 0.96–0.999, the wide band remained), and a 500-node file with no "is a" stayed a line. So the spec's "Repeatable layout" line was changed (with the user's approval) to: "Network uses a fixed seed for the layout's start, so the same file always gives the same arrangement."
+- The wide-band Hierarchy limit for big trees (Task 11) is left for Task 23. Network is the workaround.
+
+**Decisions (lead, from the design):**
+
+- **Layout control:** a toolbar group after the file group: Hierarchy / Network as native radios styled as a two-part button. The chosen part has a ✓, a dark fill and bold text. Next to it is a "Rank by" `<select>`, shown only in Hierarchy. The group is hidden while the graph has no nodes.
+- **Rank by options:**
+  - Every distinct label on drawn connections, compared exactly, with counts such as `is a (3)`.
+  - "is a" always comes first, even at (0). The rest are sorted with `Intl.Collator`, with code-point order as the tie-break. Blank labels are never listed.
+  - Option text is cleaned and cut at 40 graphemes. Values are matched by index, not by text.
+  - A chosen label that disappears stays chosen and is shown as (0) until the next open.
+- **What decides the layout:**
+  - Opening a file uses Hierarchy if any drawn connection is labelled exactly "is a", otherwise Network. The ranking label resets to "is a". New gives Network.
+  - There is no automatic switch after edits.
+  - Network never depends on the ranking label.
+- **Switching:**
+  - Switching the layout or the ranking label is not an edit: it is not undoable, doesn't mark the file unsaved, and doesn't animate.
+  - It redraws, refits and clears `viewMoved`. If drawing fails, the previous value is restored. Changes are ignored while busy, and rapid select changes are merged.
+- Edges are routed with `routeEdges` in both layouts. In Network every edge has `rank: false`.
+
 
 - **User can:** switch between Hierarchy and Network, and choose which label Hierarchy ranks by. Files open in the right layout automatically.
-- **Spec:** Arranging the graph, items 1, 2, 3 and 6; Technical design ("Repeatable layout": Network starts from Hierarchy positions).
+- **Spec:** Arranging the graph, items 1, 2, 3 and 6; Technical design ("Repeatable layout": Network starts from a fixed seed, per the spec change in Task 12).
 - **Checks:**
   - `animals.json` opens in Hierarchy. A file with no "is a" connections opens in Network.
   - Switching the layout rearranges the graph.
@@ -471,6 +494,44 @@ Status: Not started
   - Network gives the same arrangement every time for the same file (layout item 6).
   - Nodes do not overlap in either layout.
 - **UX design:** Yes. **Very small:** No.
+
+**Results (Task 12):**
+
+- `node --test`: 1018 tests, all pass.
+- The tester's browser script passed 116 of 116 checks in each of Chrome 159 and Edge 159, both by file:// and over http. Checked:
+  - which layout each file opens in, including look-alikes of "is a" and "is a" only on connections to missing nodes;
+  - switching both ways and refitting;
+  - Rank by: changing the ranks, keeping all connections drawn, the (0) entries, and keyboard use;
+  - exact messages and the graph's accessible name;
+  - repeatability: open A, B, A; switch round trips; a page reload; 500-node files;
+  - no node overlaps in either layout on 21 files (stars, complete graphs, isolated nodes, 500-node files);
+  - switching is not an edit (undo skips it);
+  - forced colours (emulated), a missing fcose library, the toolbar at 320–1280 px, message wrapping;
+  - no regressions in Tasks 10 and 11.
+- Speed at 500 nodes and 1,000 connections (headless, no GPU): opening takes 0.56–1.64 s and switching 0.95–1.84 s. The slowest was while the CPU was busy with other work.
+- Passed: spec "Arranging the graph", items 1, 2, 3 and 6 (Chrome and Edge).
+- Spec change: the "Repeatable layout" line, approved by the user after the browser check.
+- Fix round 1:
+  - undo, redo and zoom keys work while a layout radio has focus;
+  - the open sentence when every "is a" connection goes to a missing node;
+  - `separateNodes` guarantees no overlaps;
+  - messages wrap long unbroken text;
+  - `packComponents` removed;
+  - `hierarchyNodeSep` renamed `labelGap`, with the old name kept;
+  - the toolbar fits on one row at 1280 px.
+
+**Known limits:**
+
+- The wide-band Hierarchy limit for big trees remains (decision: Task 23). Network is the workaround: fit zoom is about 0.17, against about 0.01 in Hierarchy.
+- In made-up dense piles that fcose never produces, `separateNodes` can stretch the graph into a long tail or a tall column. It takes about 0.2–1.2 s at 500 boxes. Real layouts never reach its fallback.
+- At 768 px and wider, the Rank by box is 16rem, so a long chosen label is cut off without "…". The full text shows in the open list and in the message.
+- Switching layout takes up to about 1.8 s at 500 nodes on a busy machine, close to the 2 s target. Recheck in Task 23 on a typical laptop.
+
+**Check by hand:**
+
+- Firefox and Safari, real forced-colours (High Contrast) mode, and a screen reader on the radios, the select and the messages.
+- A real Windows select changed rapidly with the arrow keys.
+- Speed on a typical laptop.
 
 ## Task 13: Select a node, read its description and view it in the panel
 

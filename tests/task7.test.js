@@ -133,7 +133,8 @@ test('T7: no toolbar role and the file name is a labelled text input', () => {
   assert.doesNotMatch(HTML, /role="toolbar"/i);
   assert.match(tagWithId('file-name'), /^<input\b/i);
   // Task 8: Upload's hidden file input. Task 9: the editable file name.
-  const inputs = [...HTML.matchAll(/<input\b[^>]*>/gi)].map(m => m[0]);
+  // Task 12: the two layout radios, between them (checked in task12.test.js).
+  const inputs = [...HTML.matchAll(/<input\b[^>]*>/gi)].map(m => m[0]).filter(s => !/type="radio"/.test(s));
   assert.strictEqual(inputs.length, 2, inputs.join('\n'));
   assert.match(inputs[0], /\bid="file-input"/);
   assert.match(inputs[0], /\btype="file"/);
@@ -146,9 +147,10 @@ test('T7: no toolbar role and the file name is a labelled text input', () => {
   assert.strictEqual(label[1].trim(), 'File name');
 });
 
-// Updated in Task 8: the graph libraries load first.
+// Updated in Task 8: the graph libraries load first. Task 12 adds the
+// Network layout's three libraries after the dagre extension.
 test('T7: scripts are classic and deferred: libraries, then model.js, then app.js', () => {
-  const scripts = [...HTML.matchAll(/<script\b[^>]*>/gi)].map(m => m[0]);
+  const scripts = [...HTML.matchAll(/<script\b[^>]*>/gi)].map(m => m[0]).filter(s => !/layout-base|cose-base|cytoscape-fcose/.test(s));
   assert.strictEqual(scripts.length, 4, scripts.join('\n'));
   for (const s of scripts) {
     assert.doesNotMatch(s, /type=/i, s);

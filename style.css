@@ -122,6 +122,128 @@ button:hover {
   padding: calc(0.5rem - 1px);
 }
 
+/* ---------------------------------------------------------------- layout */
+
+#group-layout[hidden],
+#rank-by[hidden] {
+  display: none;
+}
+
+/* The group, and Rank by within it, may shrink to the toolbar's width, so
+   a long label narrows the select rather than scrolling the page. */
+#group-layout {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Hierarchy / Network: two native radios drawn as one two-part button. */
+#layout-choice {
+  display: flex;
+  min-inline-size: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.layout-option {
+  position: relative;
+  display: flex;
+}
+
+/* Hidden but still focusable, so the arrow keys work as usual. */
+.layout-option input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+}
+
+.layout-option span {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--button-border);
+  background: #fff;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* The chosen part shows a tick; the other keeps its space, so the button
+   does not change width. */
+.layout-option span::before {
+  content: "\2713";
+  margin-right: 0.375rem;
+  visibility: hidden;
+}
+
+.layout-option:first-of-type span {
+  border-radius: 4px 0 0 4px;
+}
+
+.layout-option:last-of-type span {
+  border-radius: 0 4px 4px 0;
+  margin-left: -1px; /* the two parts share the middle border */
+}
+
+.layout-option input:not(:checked) + span:hover {
+  background: var(--hover);
+}
+
+.layout-option input:checked + span {
+  background: var(--text);
+  border-color: var(--text);
+  color: #fff;
+  font-weight: bold;
+}
+
+.layout-option input:checked + span::before {
+  visibility: visible;
+}
+
+.layout-option input:focus-visible + span {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  position: relative;
+  z-index: 1;
+}
+
+@media (forced-colors: active) {
+  .layout-option input:checked + span {
+    border-width: 3px;
+    padding: calc(0.5rem - 2px) calc(0.75rem - 2px);
+  }
+}
+
+#rank-by {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+#rank-label {
+  font: inherit;
+  font-size: 1rem;
+  color: var(--text);
+  background: #fff;
+  border: 1px solid var(--button-border);
+  border-radius: 4px;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.5rem;
+  min-width: 0;
+  /* A plain length here: with a percentage, the toolbar sizes the row by
+     the select's full width (its longest option), and the file name box
+     wraps to a second row even though there is room. Narrow screens use
+     min(16rem, 100%) (below). */
+  max-width: 16rem;
+  cursor: pointer;
+}
+
 /* ---------------------------------------------------------------- messages */
 
 /* The only live region on the page. Zero height until the first message;
@@ -130,6 +252,8 @@ button:hover {
 #messages {
   height: 0;
   overflow: hidden;
+  /* A long unbroken name or label in a message wraps instead of being cut. */
+  overflow-wrap: anywhere;
 }
 
 #messages.has-message {
@@ -582,6 +706,10 @@ body.is-opening * {
   #file-name {
     width: 100%;
     max-width: none;
+  }
+
+  #rank-label {
+    max-width: min(16rem, 100%);
   }
 
   #graph-area {

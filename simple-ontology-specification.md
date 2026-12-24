@@ -207,7 +207,7 @@ tests/              model and page-helper tests run in Node, test-only libraries
 - **Model first.** Edits change an in-memory model, and the graph and panel redraw from it. File checks and edit rules live in the model, so they can be tested without a browser.
 - **No outside requests.** Libraries are served from `lib/`, so the tool works offline and ontology content stays on the user's computer. The `@context` is written in full in every file, never as a web address, so nothing needs to be fetched to read a file.
 - **Safe text.** Names, descriptions and labels are always shown as text, never as HTML.
-- **Repeatable layout.** Hierarchy is calculated first and supplies the starting positions for Network, which avoids random starts.
+- **Repeatable layout.** Network uses a fixed seed for the layout's start, so the same file always gives the same arrangement.
 
 **Quality targets**
 

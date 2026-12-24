@@ -352,8 +352,9 @@
   }
 
   /*
-   * hierarchyNodeSep(edges, measure) -> px between nodes in the same row.
-   * dagre only knows the ranking edges, so it cannot leave room for the
+   * labelGap(edges, measure) -> px to leave between nodes for connection
+   * labels: Hierarchy's gap between nodes in the same row, and Network's
+   * gap between two connected nodes. dagre only knows the ranking edges, so it cannot leave room for the
    * labels of the others. Every gap is made wide enough for the widest such
    * label (its widest drawn line, as measured by measure(string) at the
    * 12px label font, capped by the 120px wrap width) plus its box and
@@ -361,7 +362,7 @@
    * edges are docToElements edges (data.text is used when present, else the
    * label is wrapped here); ranking edges and loops are left out.
    */
-  function hierarchyNodeSep(edges, measure) {
+  function labelGap(edges, measure) {
     var m = safeMeasure(typeof measure === 'function' ? measure : function () { return 0; });
     var widest = 0;
     (Array.isArray(edges) ? edges : []).forEach(function (e) {
@@ -1061,11 +1062,14 @@
         ' drawn. Fix them in "' + PROBLEMS_TITLE + '" before downloading.';
   }
 
-  // openedMessage(fileName, doc, missingCount, changed) ->
-  // "Opened animals.json: 4 nodes, 4 connections." plus a sentence about
+  // openedMessage(fileName, doc, missingCount, changed, layout) ->
+  // "Opened animals.json: 4 nodes, 4 connections." plus, when it opened in
+  // Network, why (networkOpenedSentence), then a sentence about
   // connections to missing nodes, then one about the changes notice.
-  function openedMessage(fileName, doc, missingCount, changed) {
+  function openedMessage(fileName, doc, missingCount, changed, layout) {
     var text = 'Opened ' + cleanFileName(fileName) + ': ' + statusText(doc) + '.';
+    var network = layout === LAYOUT_NETWORK ? networkOpenedSentence(doc) : '';
+    if (network) text += ' ' + network;
     var missing = missingTargetsSentence(missingCount);
     if (missing) text += ' ' + missing;
     if (changed) text += ' The tool made changes while opening it; they are listed below.';
@@ -1265,11 +1269,18 @@
     return 'File name set to ' + cleanFileName(fileName) + '. Saved files always end in .json so they can be uploaded again.';
   }
 
-  // The graph's accessible name.
-  function graphLabel(fileName, doc) {
+  // graphLabel(fileName, doc, layout, rankLabel) -> the graph's accessible
+  // name: 'Graph of animals.json, arranged as a hierarchy ranked by "is a":
+  // 4 nodes, 4 connections.' or 'Graph of plants.json, arranged as a
+  // network: 12 nodes, 15 connections.' layout defaults to Hierarchy and
+  // rankLabel to "is a".
+  function graphLabel(fileName, doc, layout, rankLabel) {
     var count = (doc && Array.isArray(doc.nodes)) ? doc.nodes.length : 0;
     if (count === 0) return 'Graph of ' + cleanFileName(fileName) + ': no nodes yet.';
-    return 'Graph of ' + cleanFileName(fileName) + ', arranged as a hierarchy: ' + statusText(doc) + '.';
+    var how = layout === LAYOUT_NETWORK
+      ? 'a network'
+      : 'a hierarchy ranked by ' + quoteName(typeof rankLabel === 'string' ? rankLabel : DEFAULT_RANK_LABEL);
+    return 'Graph of ' + cleanFileName(fileName) + ', arranged as ' + how + ': ' + statusText(doc) + '.';
   }
 
   // ------------------------------------- connections to missing nodes
@@ -1493,11 +1504,34 @@
   }
 
   /*
+   * isTextEntry(target, withSelect) -> true when a key pressed on target
+   * goes into typed text: a TEXTAREA, editable content, or an INPUT that
+   * takes text (not a radio button, checkbox, button, file picker, range
+   * or colour picker, which ignore typed letters). With withSelect, a
+   * SELECT counts too (typed keys pick its options). Never throws.
+   */
+  var NON_TEXT_INPUT = /^(radio|checkbox|button|submit|reset|image|file|range|color)$/i;
+
+  function isTextEntry(target, withSelect) {
+    try {
+      var t = target;
+      if (!t) return false;
+      if (t.isContentEditable === true || t.tagName === 'TEXTAREA') return true;
+      if (t.tagName === 'SELECT') return !!withSelect;
+      if (t.tagName !== 'INPUT') return false;
+      var type = typeof t.type === 'string' ? t.type : '';
+      return !NON_TEXT_INPUT.test(type);
+    } catch (err) {
+      return true;
+    }
+  }
+
+  /*
    * undoShortcut(e) -> 'undo' for Ctrl+Z or Cmd+Z, 'redo' for
    * Ctrl+Shift+Z or Cmd+Shift+Z, else null. Never with Alt (AltGr reports
    * Ctrl+Alt on Windows), while an input method is composing, or when the
-   * key goes to a text field (INPUT, TEXTAREA or editable content), which
-   * keeps its own text undo. On a keyboard whose Z key types a letter that
+   * key goes to a text field (see isTextEntry; a SELECT doesn't count),
+   * which keeps its own text undo. On a keyboard whose Z key types a letter that
    * is not Latin, the key's position (code "KeyZ") is used (see
    * isLetterKey). Never throws.
    */
@@ -1505,8 +1539,7 @@
     try {
       if (!e || !(e.ctrlKey || e.metaKey) || e.altKey) return null;
       if (e.isComposing || e.keyCode === 229) return null;
-      var t = e.target;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable === true)) return null;
+      if (isTextEntry(e.target, false)) return null;
       if (!isLetterKey(e, 'z')) return null;
       return e.shiftKey ? 'redo' : 'undo';
     } catch (err) {
@@ -1641,16 +1674,15 @@
    * zoomKey(e) -> 'in' for + or =, 'out' for - (or the minus sign), 'fit'
    * for 0, else null. Never with Ctrl, Cmd or Alt held (Ctrl/Cmd with these
    * keys zooms the browser's page), while an input method is composing, or
-   * when the key goes to a text field (INPUT, TEXTAREA, SELECT or editable
-   * content). Shift is allowed (+ is Shift+= on many keyboards), and so
-   * are a held key's repeats. Never throws.
+   * when the key goes to a text field or a SELECT (see isTextEntry). Shift
+   * is allowed (+ is Shift+= on many keyboards), and so are a held key's
+   * repeats. Never throws.
    */
   function zoomKey(e) {
     try {
       if (!e || e.ctrlKey || e.metaKey || e.altKey) return null;
       if (e.isComposing || e.keyCode === 229) return null;
-      var t = e.target;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable === true)) return null;
+      if (isTextEntry(e.target, true)) return null;
       switch (e.key) {
         case '+': case '=': return 'in';
         case '-': case '\u2212': return 'out';
@@ -1660,6 +1692,425 @@
     } catch (err) {
       return null;
     }
+  }
+
+  // -------------------------------------------------------------- layouts
+
+  var LAYOUT_HIERARCHY = 'hierarchy';
+  var LAYOUT_NETWORK = 'network';
+
+  /*
+   * drawnLabelCounts(doc) -> Map of label -> number of drawn connections
+   * with exactly that label (case and spaces count; no label counts as '').
+   * Drawn connections are those docToElements draws: between two nodes in
+   * doc, exact repeats once.
+   */
+  function drawnLabelCounts(doc) {
+    var counts = new Map();
+    var docNodes = (doc && Array.isArray(doc.nodes)) ? doc.nodes : [];
+    var names = new Set();
+    docNodes.forEach(function (n) {
+      if (n && typeof n.name === 'string') names.add(n.name);
+    });
+    var seen = new Set();
+    docNodes.forEach(function (n) {
+      if (!n || typeof n.name !== 'string' || !Array.isArray(n.connections)) return;
+      n.connections.forEach(function (c) {
+        if (!c || !names.has(c.to)) return;
+        var label = typeof c.label === 'string' ? c.label : '';
+        var id = edgeId(n.name, c.to, label);
+        if (seen.has(id)) return;
+        seen.add(id);
+        counts.set(label, (counts.get(label) || 0) + 1);
+      });
+    });
+    return counts;
+  }
+
+  // initialLayout(doc) -> 'hierarchy' if any drawn connection is labelled
+  // exactly "is a", else 'network' (an empty doc too).
+  function initialLayout(doc) {
+    return drawnLabelCounts(doc).get(DEFAULT_RANK_LABEL) > 0 ? LAYOUT_HIERARCHY : LAYOUT_NETWORK;
+  }
+
+  // rankCount(doc, label) -> drawn connections labelled exactly label.
+  function rankCount(doc, label) {
+    return drawnLabelCounts(doc).get(label) || 0;
+  }
+
+  /*
+   * rankLabelChoices(source, current) -> [{ label, text, count }], the
+   * "Rank by" options. source is a doc or a drawnLabelCounts Map; current is
+   * the chosen label, listed (with its count, maybe 0) even when no drawn
+   * connection has it. "is a" always comes first, even at 0; the other
+   * labels follow in Intl.Collator order, ties in code point order. A blank
+   * label is never listed. text is the label cleaned (displayText), cut to
+   * 40 characters with "…", then the count: 'is a (3)'. When two labels look
+   * the same once cleaned (invisible characters, accents encoded
+   * differently, or the same first 40 characters), the later ones get
+   * " (2)", " (3)" before the count. Labels are given back exactly, so the
+   * page maps an option to its label by position, never by text.
+   */
+  var RANK_TEXT_MAX = 40;
+  var labelCollator = (typeof Intl !== 'undefined' && Intl.Collator)
+    ? new Intl.Collator(undefined, { sensitivity: 'variant' })
+    : null;
+
+  function rankLabelChoices(source, current) {
+    var counts = source instanceof Map ? source : drawnLabelCounts(source);
+    var labels = [];
+    counts.forEach(function (count, label) {
+      if (label !== '' && label !== DEFAULT_RANK_LABEL) labels.push(label);
+    });
+    if (typeof current === 'string' && current !== '' && current !== DEFAULT_RANK_LABEL && !counts.has(current)) {
+      labels.push(current);
+    }
+    labels.sort(function (a, b) {
+      var c = labelCollator ? labelCollator.compare(a, b) : 0;
+      if (c !== 0) return c;
+      return a < b ? -1 : (a > b ? 1 : 0);
+    });
+    labels.unshift(DEFAULT_RANK_LABEL);
+    var seen = new Map(); // cleaned text -> how many so far
+    return labels.map(function (label) {
+      var shown = cutGraphemes(displayText(label), RANK_TEXT_MAX);
+      var key = shown.replace(INVISIBLE, '').normalize('NFC');
+      var n = (seen.get(key) || 0) + 1;
+      seen.set(key, n);
+      var count = counts.get(label) || 0;
+      return {
+        label: label,
+        count: count,
+        text: shown + (n > 1 ? ' (' + numberFormat.format(n) + ')' : '') + ' (' + numberFormat.format(count) + ')'
+      };
+    });
+  }
+
+  /*
+   * layoutEdges(edges) -> the edges the Network layout pulls on: the first
+   * edge (in the given order) between each pair of different nodes, either
+   * way round. Loops and further edges between the same pair would only
+   * pull the same two nodes together again.
+   */
+  function layoutEdges(edges) {
+    var seen = new Set();
+    return (Array.isArray(edges) ? edges : []).filter(function (e) {
+      var d = e && e.data;
+      if (!d || d.source === d.target) return false;
+      var key = d.source < d.target ? d.source + '\u0000' + d.target : d.target + '\u0000' + d.source;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
+  /*
+   * withSeededRandom(seed, fn) -> fn()'s result, with Math.random replaced
+   * by a seeded generator (mulberry32) while fn runs, and put back
+   * afterwards even if fn throws. The Network layout (fcose) uses
+   * Math.random for its start and for placing leaves, so this makes the
+   * same file give the same arrangement every time.
+   */
+  function withSeededRandom(seed, fn) {
+    var original = Math.random;
+    var a = seed >>> 0;
+    Math.random = function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    try {
+      return fn();
+    } finally {
+      Math.random = original;
+    }
+  }
+
+  /*
+   * graphKey(elements, layout, rankLabel) -> a string that is the same
+   * exactly when two drawings are the same: the layout, the ranking label
+   * (Hierarchy only: Network never depends on it), and the node and edge
+   * ids in order (every drawn text and size follows from the names and
+   * labels in the ids).
+   */
+  function graphKey(elements, layout, rankLabel) {
+    return JSON.stringify([
+      layout,
+      layout === LAYOUT_HIERARCHY ? rankLabel : null,
+      elements.nodes.map(function (n) { return n.data.id; }),
+      elements.edges.map(function (e) { return e.data.id; })
+    ]);
+  }
+
+  /*
+   * separateNodes(nodes, gap) -> a copy of nodes ({ id, x, y, w, h }, x and
+   * y the centre) moved so that no two boxes are closer than gap px. The
+   * Network layout pulls nodes together by their centres and can leave
+   * some boxes overlapping in a crowded graph. Each overlapping pair is
+   * pushed apart, half each, along the axis where they overlap least (the
+   * earlier node going left or up when the centres are level), in rounds
+   * until nothing overlaps; pairs are found in a grid, in a fixed order.
+   * Each push goes SEPARATE_EXTRA px further than needed: a pair left
+   * exactly gap apart could count as overlapping by a rounding error and
+   * keep the rounds going. In a dense crowd small pushes take many rounds, so after each
+   * SEPARATE_BATCH rounds that still moved something, every node is moved
+   * SEPARATE_SPREAD times further from the centre of them all (keeping the
+   * arrangement's shape), at most SEPARATE_BATCHES times. Pure and
+   * deterministic.
+   */
+  var SEPARATE_BATCH = 50;
+  var SEPARATE_SPREAD = 1.2;
+  var SEPARATE_BATCHES = 8;
+  var SEPARATE_EXTRA = 1;
+  var SEPARATE_TRIES = 200;
+
+  function separateNodes(nodes, gap) {
+    var g = (typeof gap === 'number' && gap > 0) ? gap : 0;
+    var list = (Array.isArray(nodes) ? nodes : []).map(function (n) {
+      return { id: n.id, x: n.x, y: n.y, w: n.w, h: n.h };
+    });
+    if (list.length < 2) return list;
+    var cell = 1;
+    list.forEach(function (n) { cell = Math.max(cell, n.w + g, n.h + g); });
+
+    // Pushes a and b apart if they overlap; true if they did.
+    function push(a, b) {
+      var ox = (a.w + b.w) / 2 + g - Math.abs(a.x - b.x);
+      var oy = (a.h + b.h) / 2 + g - Math.abs(a.y - b.y);
+      if (ox <= 0 || oy <= 0) return false;
+      if (ox <= oy) {
+        var sx = a.x <= b.x ? -1 : 1;
+        a.x += sx * (ox / 2 + SEPARATE_EXTRA);
+        b.x -= sx * (ox / 2 + SEPARATE_EXTRA);
+      } else {
+        var sy = a.y <= b.y ? -1 : 1;
+        a.y += sy * (oy / 2 + SEPARATE_EXTRA);
+        b.y -= sy * (oy / 2 + SEPARATE_EXTRA);
+      }
+      return true;
+    }
+
+    // One round: pushes every overlapping pair apart once. Returns true if
+    // anything moved.
+    function round() {
+      var grid = new Map();
+      list.forEach(function (n, i) {
+        var key = Math.floor(n.x / cell) + ',' + Math.floor(n.y / cell);
+        var bucket = grid.get(key);
+        if (bucket) bucket.push(i);
+        else grid.set(key, [i]);
+      });
+      var moved = false;
+      for (var i = 0; i < list.length; i++) {
+        var a = list[i];
+        var cx = Math.floor(a.x / cell);
+        var cyy = Math.floor(a.y / cell);
+        // The nine cells around a's cell, always in the same order.
+        for (var dx = -1; dx <= 1; dx++) {
+          for (var dy = -1; dy <= 1; dy++) {
+            var bucket = grid.get((cx + dx) + ',' + (cyy + dy));
+            if (!bucket) continue;
+            for (var k = 0; k < bucket.length; k++) {
+              if (bucket[k] > i && push(a, list[bucket[k]])) moved = true;
+            }
+          }
+        }
+      }
+      return moved;
+    }
+
+    for (var batch = 0; batch < SEPARATE_BATCHES; batch++) {
+      if (batch > 0) {
+        var mx = 0;
+        var my = 0;
+        list.forEach(function (n) { mx += n.x; my += n.y; });
+        mx /= list.length;
+        my /= list.length;
+        list.forEach(function (n) {
+          n.x = mx + (n.x - mx) * SEPARATE_SPREAD;
+          n.y = my + (n.y - my) * SEPARATE_SPREAD;
+        });
+      }
+      for (var r = 0; r < SEPARATE_BATCH; r++) {
+        if (!round()) return list;
+      }
+    }
+    placeLeftovers();
+    return list;
+
+    // The rounds ran out with boxes still overlapping (only in a very
+    // dense pile). The boxes that overlap nothing stay put; the others are
+    // placed one at a time, in order of x then y, each at the free spot
+    // nearest to where it is: beside a box it overlaps, or beside a box
+    // in the way there, up to SEPARATE_TRIES spots tried. If none is free,
+    // it goes just right of every box placed so far.
+    function placeLeftovers() {
+      var placed = new Map();
+      function keyOf(x, y) { return Math.floor(x / cell) + ',' + Math.floor(y / cell); }
+      function add(i) {
+        var key = keyOf(list[i].x, list[i].y);
+        var bucket = placed.get(key);
+        if (bucket) bucket.push(i);
+        else placed.set(key, [i]);
+      }
+      // The placed boxes that a's box at (x, y) would overlap.
+      function blockers(a, x, y, from) {
+        var out = [];
+        var cx = Math.floor(x / cell);
+        var cyy = Math.floor(y / cell);
+        for (var dx = -1; dx <= 1; dx++) {
+          for (var dy = -1; dy <= 1; dy++) {
+            var bucket = from.get((cx + dx) + ',' + (cyy + dy));
+            if (!bucket) continue;
+            for (var k = 0; k < bucket.length; k++) {
+              var b = list[bucket[k]];
+              if (b === a) continue;
+              if ((a.w + b.w) / 2 + g - Math.abs(x - b.x) > 0 &&
+                  (a.h + b.h) / 2 + g - Math.abs(y - b.y) > 0) out.push(b);
+            }
+          }
+        }
+        return out;
+      }
+
+      var all = new Map();
+      list.forEach(function (n, i) {
+        var key = keyOf(n.x, n.y);
+        var bucket = all.get(key);
+        if (bucket) bucket.push(i);
+        else all.set(key, [i]);
+      });
+      var crowded = [];
+      list.forEach(function (n, i) {
+        if (blockers(n, n.x, n.y, all).length > 0) crowded.push(i);
+        else add(i);
+      });
+      crowded.sort(function (i, j) {
+        return (list[i].x - list[j].x) || (list[i].y - list[j].y) || (i - j);
+      });
+
+      var right = -Infinity;
+      list.forEach(function (n, i) {
+        if (crowded.indexOf(i) === -1) right = Math.max(right, n.x + n.w / 2);
+      });
+
+      crowded.forEach(function (i) {
+        var a = list[i];
+        var x0 = a.x;
+        var y0 = a.y;
+        var open = [{ x: x0, y: y0, d: 0 }];
+        var tried = new Set();
+        var best = null;
+        for (var t = 0; t < SEPARATE_TRIES && open.length > 0; t++) {
+          // The nearest spot not yet tried (the first of equals).
+          var pick = 0;
+          for (var k = 1; k < open.length; k++) if (open[k].d < open[pick].d) pick = k;
+          var spot = open.splice(pick, 1)[0];
+          var bs = blockers(a, spot.x, spot.y, placed);
+          if (bs.length === 0) { best = spot; break; }
+          bs.forEach(function (b) {
+            var sx = (a.w + b.w) / 2 + g + SEPARATE_EXTRA;
+            var sy = (a.h + b.h) / 2 + g + SEPARATE_EXTRA;
+            [[b.x + sx, spot.y], [b.x - sx, spot.y], [spot.x, b.y + sy], [spot.x, b.y - sy]].forEach(function (p) {
+              var id = p[0] + ',' + p[1];
+              if (tried.has(id)) return;
+              tried.add(id);
+              open.push({ x: p[0], y: p[1], d: (p[0] - x0) * (p[0] - x0) + (p[1] - y0) * (p[1] - y0) });
+            });
+          });
+        }
+        if (best) {
+          a.x = best.x;
+          a.y = best.y;
+        } else {
+          a.x = right + g + SEPARATE_EXTRA + a.w / 2;
+        }
+        right = Math.max(right, a.x + a.w / 2);
+        add(i);
+      });
+    }
+  }
+
+  // ---------------------------------------------------- layout messages
+
+  var NO_RANK_SENTENCE = 'No connections have that label, so all nodes are in one row. Choose another label in Rank by.';
+
+  // arrangedMessage(layout, rankLabel, count) -> the message after
+  // choosing a layout; count is the drawn connections with the ranking
+  // label (Hierarchy only).
+  function arrangedMessage(layout, rankLabel, count) {
+    if (layout === LAYOUT_NETWORK) return 'Arranged as a network.';
+    var text = 'Arranged as a hierarchy, ranked by ' + quoteName(rankLabel) + '.';
+    return count > 0 ? text : text + ' ' + NO_RANK_SENTENCE;
+  }
+
+  // rankedMessage(rankLabel, count) -> the message after choosing another
+  // label in Rank by.
+  function rankedMessage(rankLabel, count) {
+    var text = 'Ranked by ' + quoteName(rankLabel) + '.';
+    return count > 0 ? text : text + ' ' + NO_RANK_SENTENCE;
+  }
+
+  // arrangeFailedMessage(change, lost) -> the message when the graph can't
+  // be drawn after a choice, which is then undone. change: { layout } for a
+  // layout choice, or { rankLabel, previous } for a Rank by choice. lost
+  // as for drawFailedMessage.
+  function arrangeFailedMessage(change, lost) {
+    var c = change || {};
+    if (typeof c.rankLabel === 'string') {
+      return 'Couldn\'t rank the graph by ' + quoteName(c.rankLabel) + '.' +
+        (lost ? '' : ' It is still ranked by ' + quoteName(c.previous) + '.');
+    }
+    return 'Couldn\'t arrange the graph as a ' + (c.layout === LAYOUT_NETWORK ? 'network' : 'hierarchy') + '.' +
+      (lost ? '' : ' The previous arrangement is still shown.');
+  }
+
+  var NETWORK_MISSING = 'The Network layout library in lib/ could not be loaded, so the graph is arranged as a hierarchy.';
+
+  // rankGoneSentence(label) -> added to an edit's message when the edit
+  // leaves no drawn connection with the ranking label (Hierarchy only).
+  function rankGoneSentence(label) {
+    return 'No connections are labelled ' + quoteName(label) + ' now, so Hierarchy has nothing to rank by.';
+  }
+
+  /*
+   * networkOpenedSentence(doc) -> the sentence added when a file opens in
+   * Network: why, and, when a drawn label is "is a" apart from case or
+   * spaces (such as "Is a"), that it doesn't count. When its only "is a"
+   * connections go to missing nodes, it says so instead of saying there
+   * are none. '' for an empty doc.
+   */
+  function networkOpenedSentence(doc) {
+    var count = (doc && Array.isArray(doc.nodes)) ? doc.nodes.length : 0;
+    if (count === 0) return '';
+    var names = new Set();
+    doc.nodes.forEach(function (n) {
+      if (n && typeof n.name === 'string') names.add(n.name);
+    });
+    var missing = new Set();
+    doc.nodes.forEach(function (n) {
+      if (!n || typeof n.name !== 'string' || !Array.isArray(n.connections)) return;
+      n.connections.forEach(function (c) {
+        if (c && c.label === DEFAULT_RANK_LABEL && typeof c.to === 'string' && !names.has(c.to)) {
+          missing.add(edgeId(n.name, c.to, c.label));
+        }
+      });
+    });
+    var text = missing.size === 0 ? 'Shown as a network, as it has no "is a" connections.'
+      : missing.size === 1 ? 'Its "is a" connection goes to a missing node, so it is shown as a network.'
+      : 'Its "is a" connections go to missing nodes, so it is shown as a network.';
+    var near = null;
+    drawnLabelCounts(doc).forEach(function (n, label) {
+      if (near === null && label !== DEFAULT_RANK_LABEL &&
+          label.replace(/\s+/g, ' ').trim().toLowerCase() === DEFAULT_RANK_LABEL) near = label;
+    });
+    if (near !== null) {
+      text += ' Labels must match exactly, so ' + quoteName(near) +
+        ' doesn\'t count. To rank by it, choose Hierarchy, then Rank by.';
+    }
+    return text;
   }
 
   // ------------------------------------------------------- graph settings
@@ -1788,6 +2239,26 @@
     animate: false
   };
 
+  // Network: fcose, connected nodes close together. Its start is spectral
+  // with randomness, so it runs inside withSeededRandom(NETWORK_SEED): the
+  // same file always gives the same arrangement. Not animated and not
+  // fitted (the page fits). idealEdgeLength (the gap between two connected
+  // nodes' borders) is set per graph from the widest label (labelGap), as
+  // for Hierarchy's nodeSep. The strong repulsion and weak edges keep boxes
+  // apart (tuned on 500-node files); separateNodes clears what is left.
+  var NETWORK_LAYOUT = {
+    name: 'fcose',
+    quality: 'default',
+    randomize: true,
+    animate: false,
+    fit: false,
+    nodeDimensionsIncludeLabels: false,
+    nodeRepulsion: 400000,
+    edgeElasticity: 0.05
+  };
+  var NETWORK_SEED = 20261224;
+  var NETWORK_NODE_GAP = 16; // px between node boxes after separateNodes
+
   var FIT_PADDING = 40;
   var MAX_FIT_ZOOM = 1.25;
 
@@ -1800,7 +2271,8 @@
         edgeId: edgeId,
         wrapLabel: wrapLabel,
         docToElements: docToElements,
-        hierarchyNodeSep: hierarchyNodeSep,
+        labelGap: labelGap,
+        hierarchyNodeSep: labelGap, // its name before Network used it too
         edgeLabelBox: edgeLabelBox,
         routeEdges: routeEdges,
         routeStyle: routeStyle,
@@ -1862,6 +2334,23 @@
         GRAPH_STYLE: GRAPH_STYLE,
         GRAPH_OPTIONS: GRAPH_OPTIONS,
         HIERARCHY_LAYOUT: HIERARCHY_LAYOUT,
+        NETWORK_LAYOUT: NETWORK_LAYOUT,
+        NETWORK_SEED: NETWORK_SEED,
+        NETWORK_NODE_GAP: NETWORK_NODE_GAP,
+        drawnLabelCounts: drawnLabelCounts,
+        initialLayout: initialLayout,
+        rankCount: rankCount,
+        rankLabelChoices: rankLabelChoices,
+        layoutEdges: layoutEdges,
+        withSeededRandom: withSeededRandom,
+        graphKey: graphKey,
+        separateNodes: separateNodes,
+        arrangedMessage: arrangedMessage,
+        rankedMessage: rankedMessage,
+        arrangeFailedMessage: arrangeFailedMessage,
+        rankGoneSentence: rankGoneSentence,
+        networkOpenedSentence: networkOpenedSentence,
+        NETWORK_MISSING: NETWORK_MISSING,
         MAX_FILE_BYTES: MAX_FILE_BYTES
       };
     }
@@ -1870,12 +2359,13 @@
 
   // ---------------------------------------------------------------- page
 
-  // The one page state. Later tasks add selection, layout, search and
+  // The one page state. Later tasks add selection, search and
   // neighbours here.
   var state = {
     history: null,
     fileName: DEFAULT_FILE_NAME,
     rankLabel: DEFAULT_RANK_LABEL,
+    layout: LAYOUT_NETWORK, // 'hierarchy' | 'network'; a view choice, never an edit
     readToken: 0, // increases with every open attempt and New; a stale read is ignored
     drawnDoc: null, // the doc the graph shows
     drawnKey: null, // what the drawn elements are made of (graphKey); null while drawing
@@ -1914,7 +2404,12 @@
     viewControls: document.getElementById('view-controls'),
     btnZoomOut: document.getElementById('btn-zoom-out'),
     btnZoomIn: document.getElementById('btn-zoom-in'),
-    btnFit: document.getElementById('btn-fit')
+    btnFit: document.getElementById('btn-fit'),
+    groupLayout: document.getElementById('group-layout'),
+    layoutHierarchy: document.getElementById('layout-hierarchy'),
+    layoutNetwork: document.getElementById('layout-network'),
+    rankBy: document.getElementById('rank-by'),
+    rankLabel: document.getElementById('rank-label')
   };
 
   var platformName = typeof navigator === 'undefined' ? '' :
@@ -2225,9 +2720,10 @@
   /*
    * Once the nodes are in place, works out every edge's shape (see
    * routeEdges) and draws all the edges (edgeDefs: docToElements edges, in
-   * file order) with their shapes. Only the ranking edges are in the graph
-   * before (for the layout); they are drawn again here, so the edges stay in
-   * file order.
+   * file order) with their shapes. Only the edges the layout pulls on are
+   * in the graph before (Hierarchy's ranking edges, or Network's
+   * layoutEdges); they are drawn again here, so the edges stay in file
+   * order.
    *
    * Speed: Cytoscape recalculates every edge between the same two nodes
    * whenever it asks for an edge's label size, sets a loop's shape (or works
@@ -2274,19 +2770,34 @@
     old.destroy();
   }
 
-  // graphKey(elements) -> a string that is the same exactly when two sets
-  // of docToElements elements draw the same graph: the ranking label and
-  // the node and edge ids in order (every drawn text and size follows from
-  // the names and labels in the ids).
-  function graphKey(elements) {
-    return JSON.stringify([
-      state.rankLabel,
-      elements.nodes.map(function (n) { return n.data.id; }),
-      elements.edges.map(function (e) { return e.data.id; })
-    ]);
+  // True when the Network layout library (fcose, with layout-base and
+  // cose-base) loaded: it registers itself with Cytoscape as it loads.
+  function networkAvailable() {
+    return typeof window.cytoscapeFcose === 'function';
   }
 
-  // Redraws the graph from doc and arranges it as a hierarchy, in a new
+  // Moves the nodes apart where their boxes overlap (separateNodes), after
+  // the Network layout.
+  function separateDrawnNodes() {
+    var nodes = cy.nodes().map(function (n) {
+      var p = n.position();
+      return { id: n.id(), x: p.x, y: p.y, w: n.data('w'), h: n.data('h') };
+    });
+    var moved = new Map();
+    separateNodes(nodes, NETWORK_NODE_GAP).forEach(function (n, i) {
+      if (n.x !== nodes[i].x || n.y !== nodes[i].y) moved.set(n.id, { x: n.x, y: n.y });
+    });
+    if (moved.size === 0) return;
+    inBatch(function () {
+      cy.nodes().map(function (n) {
+        var p = moved.get(n.id());
+        if (p) n.position(p);
+        return null;
+      });
+    });
+  }
+
+  // Redraws the graph from doc and arranges it in state.layout, in a new
   // Cytoscape instance (once the graph has been created, it always exists:
   // an empty doc gives an empty graph). Task 14 must diff the graph for
   // edits, keeping element ids, and recreate it only when a file opens or
@@ -2299,8 +2810,10 @@
       state.drawnDoc = doc;
       return;
     }
-    var elements = docToElements(doc, state.rankLabel, measureText, measureEdgeText);
-    var key = graphKey(elements);
+    var network = state.layout === LAYOUT_NETWORK;
+    // Network ranks nothing (every edge has rank: false).
+    var elements = docToElements(doc, network ? null : state.rankLabel, measureText, measureEdgeText);
+    var key = graphKey(elements, state.layout, state.rankLabel);
     if (cy && key === state.drawnKey) {
       // Nothing drawn changes (such as removing a connection to a missing
       // node, which is not drawn), so the graph is kept as it is.
@@ -2315,18 +2828,36 @@
     destroyGraph();
     if (!ensureGraph(elements.nodes.length > 0)) return;
     // The other edges are drawn once the layout is done (drawRoutedEdges).
+    var pulling = network ? layoutEdges(elements.edges) : elements.edges.filter(function (e) { return e.data.rank; });
     inBatch(function () {
       // Nodes can't be grabbed, and dragging on one pans the view as on
       // empty space (Cytoscape makes only edges pannable by default).
       cy.add(elements.nodes.map(function (n) { return Object.assign({ pannable: true }, n); }));
-      cy.add(elements.edges.filter(function (e) { return e.data.rank; }));
+      cy.add(pulling);
     });
     var edgesDrawn = false;
-    if (elements.nodes.length > 0) {
+    if (elements.nodes.length > 0 && network) {
+      // Every node takes part, pulled by one edge per connected pair; the
+      // gap along an edge leaves room for the widest label. The start is
+      // random, so it is seeded.
+      var networkLayout = Object.assign({}, NETWORK_LAYOUT, {
+        idealEdgeLength: labelGap(elements.edges, measureEdgeText),
+        // Runs before run() returns, as nothing is animated.
+        stop: function () {
+          if (edgesDrawn) return;
+          edgesDrawn = true;
+          separateDrawnNodes();
+          drawRoutedEdges(elements.edges);
+        }
+      });
+      withSeededRandom(NETWORK_SEED, function () {
+        cy.nodes().union(cy.edges()).layout(networkLayout).run();
+      });
+    } else if (elements.nodes.length > 0) {
       // Every node takes part; only the ranking edges shape the hierarchy.
       // The gap between nodes in a row leaves room for the other labels.
       var layout = Object.assign({}, HIERARCHY_LAYOUT, {
-        nodeSep: hierarchyNodeSep(elements.edges, measureEdgeText),
+        nodeSep: labelGap(elements.edges, measureEdgeText),
         // Runs before run() returns, as nothing is animated.
         stop: function () {
           if (edgesDrawn) return;
@@ -2606,6 +3137,7 @@
   function commitHistory(history) {
     var before = currentGroups();
     var previous = state.history;
+    var ranked = state.layout === LAYOUT_HIERARCHY && rankCount(Model.currentDoc(previous), state.rankLabel) > 0;
     var focusedKey = problemButtonKeys.get(document.activeElement);
     state.history = history;
     try {
@@ -2619,7 +3151,9 @@
       showMessage(changeFailedMessage(!redrawn), { error: true });
       return null;
     }
-    return { before: before, after: currentGroups() };
+    // When the edit leaves Hierarchy nothing to rank by, its message says so.
+    var gone = ranked && rankCount(Model.currentDoc(history), state.rankLabel) === 0;
+    return { before: before, after: currentGroups(), note: gone ? ' ' + rankGoneSentence(state.rankLabel) : '' };
   }
 
   // "Create node": one edit that adds the node and settles every
@@ -2635,7 +3169,7 @@
     var blocked = c.after.filter(function (g) {
       return !g.canCreate && c.before.some(function (b) { return b.to === g.to && b.canCreate; });
     }).map(function (g) { return g.to; });
-    showMessage(createdMessage(to, r.info.settled, countRows(c.after), blocked, MOD));
+    showMessage(createdMessage(to, r.info.settled, countRows(c.after), blocked, MOD) + c.note);
     applyFocus(focusAfterSettle(c.before, { kind: 'create', to: to }, c.after));
   }
 
@@ -2649,7 +3183,7 @@
     }
     var c = commitHistory(r.history);
     if (!c) return;
-    showMessage(removedMessage(row.from, to, countRows(c.after), MOD));
+    showMessage(removedMessage(row.from, to, countRows(c.after), MOD) + c.note);
     applyFocus(focusAfterSettle(c.before, { kind: 'remove', to: to, row: i }, c.after));
   }
 
@@ -2671,7 +3205,7 @@
     var inList = isInProblems(active);
     var c = commitHistory(r.history);
     if (!c) return;
-    showMessage(undoMessage(kind, r.step, countRows(c.before), countRows(c.after)));
+    showMessage(undoMessage(kind, r.step, countRows(c.before), countRows(c.after)) + c.note);
     var f = focusAfterSettle(c.before, { kind: kind }, c.after);
     if (f.target === 'group' && (nowhere || inList)) {
       applyFocus(f);
@@ -2686,16 +3220,27 @@
   // Shared by New and Upload. Later tasks also reset more view state here.
   // The file name box always shows the new name, even if something was
   // being typed in it.
+  // The layout follows the file (initialLayout); Hierarchy when the Network
+  // layout library is missing. Returns true when that happened.
   function openDoc(doc, fileName, unsaved) {
     state.history = Model.startHistory(doc, unsaved);
     state.fileName = fileName;
     state.rankLabel = DEFAULT_RANK_LABEL;
+    state.layout = initialLayout(doc);
+    // Without the library even an empty doc starts in Hierarchy, so later
+    // edits never ask for Network; only a doc with nodes needs telling.
+    var noNetwork = false;
+    if (state.layout === LAYOUT_NETWORK && !networkAvailable()) {
+      state.layout = LAYOUT_HIERARCHY;
+      noNetwork = doc.nodes.length > 0;
+    }
     state.drawnKey = null; // a file always gets a new drawing
     state.viewMoved = false; // and starts fitted
     state.savedView = null;
     state.problemsScrollReset = true;
     resetFileNameBox();
     render();
+    return noNetwork;
   }
 
   // Shows that a file is being opened (busy cursor, aria-busy on the graph).
@@ -2793,17 +3338,19 @@
     }
     var before = {
       history: state.history, fileName: state.fileName, rankLabel: state.rankLabel,
-      viewMoved: state.viewMoved,
+      layout: state.layout, viewMoved: state.viewMoved,
       savedView: (cy && state.drawnKey !== null) ? captureView() : state.savedView
     };
+    var noNetwork;
     try {
-      openDoc(r.doc, name, r.changed);
+      noNetwork = openDoc(r.doc, name, r.changed);
     } catch (e) {
       // The graph library failed: put the previous ontology back, with
       // its view.
       state.history = before.history;
       state.fileName = before.fileName;
       state.rankLabel = before.rankLabel;
+      state.layout = before.layout;
       state.viewMoved = before.viewMoved;
       state.savedView = before.savedView;
       showMessage(drawFailedMessage(name, !redrawRestored()), { error: true });
@@ -2814,7 +3361,9 @@
     else hideNotice();
     if (!cy && r.doc.nodes.length > 0) return; // ensureGraph has said the library is missing
     var missing = Model.findMissingTargets(r.doc).length;
-    showMessage(openedMessage(name, r.doc, missing, r.warnings.length > 0));
+    var opened = openedMessage(name, r.doc, missing, r.warnings.length > 0, state.layout);
+    if (noNetwork) showMessage(opened + ' ' + NETWORK_MISSING, { error: true });
+    else showMessage(opened);
   }
 
   function onNew() {
@@ -3058,8 +3607,8 @@
    * Escape puts back the name in use. Ctrl/Cmd+Z undoes the last edit and
    * Ctrl/Cmd+Shift+Z redoes it, once for a held key and not while a file
    * is opening; in the file name box (and any text field) they are left to
-   * the box's own text undo. The keys + (or =), - and 0 zoom in, zoom out
-   * and fit the graph (see zoomKey); a held key repeats.
+   * the box's own text undo (see isTextEntry). The keys + (or =), - and 0
+   * zoom in, zoom out and fit the graph (see zoomKey); a held key repeats.
    */
   function onKeyDown(e) {
     if (isSaveShortcut(e)) {
@@ -3092,6 +3641,70 @@
     } else if (e.key === 'Escape') {
       if (restoreFileName()) e.preventDefault();
     }
+  }
+
+  // ------------------------------------------------------------ arranging
+
+  /*
+   * Choosing a layout or a ranking label. This is a view choice, not an
+   * edit: it is not undoable and leaves the unsaved mark alone. The graph
+   * is redrawn and fitted. A change event only notes that the controls
+   * changed; the choice is read from them a moment later, so when the
+   * browser fires several changes while an arrangement runs (arrow keys
+   * on a select, on Windows), only the latest is arranged.
+   */
+  var arrangeTimer = null;
+
+  function onArrangeControl() {
+    if (arrangeTimer !== null) return;
+    arrangeTimer = setTimeout(applyArrangeControls, 0);
+  }
+
+  function applyArrangeControls() {
+    arrangeTimer = null;
+    var doc = Model.currentDoc(state.history);
+    var layout = el.layoutNetwork.checked ? LAYOUT_NETWORK : LAYOUT_HIERARCHY;
+    var rankLabel = state.rankLabel;
+    if (layout === LAYOUT_HIERARCHY && el.rankLabel.selectedIndex >= 0 &&
+        el.rankLabel.selectedIndex < rankOptionLabels.length) {
+      rankLabel = rankOptionLabels[el.rankLabel.selectedIndex];
+    }
+    var layoutChanged = layout !== state.layout;
+    var rankChanged = !layoutChanged && layout === LAYOUT_HIERARCHY && rankLabel !== state.rankLabel;
+    // Not while a file is opening (it brings its own layout), and only
+    // for a real change; the controls go back to what is shown.
+    if (busyNow || (!layoutChanged && !rankChanged)) {
+      renderLayoutControls(doc);
+      return;
+    }
+    if (layout === LAYOUT_NETWORK && !networkAvailable()) {
+      renderLayoutControls(doc);
+      showMessage(NETWORK_MISSING, { error: true });
+      return;
+    }
+    var before = {
+      layout: state.layout, rankLabel: state.rankLabel, viewMoved: state.viewMoved,
+      savedView: (cy && state.drawnKey !== null) ? captureView() : state.savedView
+    };
+    state.layout = layout;
+    state.rankLabel = rankLabel;
+    state.viewMoved = false; // a new arrangement starts fitted
+    state.savedView = null;
+    state.drawnDoc = null;
+    try {
+      render();
+    } catch (e) {
+      state.layout = before.layout;
+      state.rankLabel = before.rankLabel;
+      state.viewMoved = before.viewMoved;
+      state.savedView = before.savedView;
+      var redrawn = redrawRestored();
+      var change = rankChanged ? { rankLabel: rankLabel, previous: before.rankLabel } : { layout: layout };
+      showMessage(arrangeFailedMessage(change, !redrawn), { error: true });
+      return;
+    }
+    var count = rankCount(doc, state.rankLabel);
+    showMessage(rankChanged ? rankedMessage(state.rankLabel, count) : arrangedMessage(state.layout, state.rankLabel, count));
   }
 
   // ------------------------------------------------------------- render
@@ -3132,7 +3745,7 @@
   function renderStatus(doc, missingCount) {
     el.statusLine.textContent = statusLineText(doc, missingCount);
     el.graphEmpty.hidden = doc.nodes.length > 0;
-    el.graph.setAttribute('aria-label', graphLabel(state.fileName, doc));
+    el.graph.setAttribute('aria-label', graphLabel(state.fileName, doc, state.layout, state.rankLabel));
     if (el.downloadNote) {
       if (missingCount > 0) {
         el.downloadNote.textContent = downloadNote(missingCount);
@@ -3144,6 +3757,43 @@
     }
   }
 
+  // The "Rank by" options as last built: the exact label of each option, by
+  // position, and a key of the list, so the options are rebuilt (which can
+  // disturb a select in use) only when the list changes.
+  var rankOptionLabels = [];
+  var rankOptionsKey = null;
+
+  /*
+   * The layout controls: hidden while the graph has no nodes; the chosen
+   * layout checked; "Rank by" shown in Hierarchy only, listing the labels
+   * (rankLabelChoices) with the ranking label chosen. (Absent from the
+   * older tests' stand-in pages, hence the check.)
+   */
+  function renderLayoutControls(doc) {
+    if (!el.groupLayout) return;
+    el.groupLayout.hidden = doc.nodes.length === 0;
+    el.layoutHierarchy.checked = state.layout === LAYOUT_HIERARCHY;
+    el.layoutNetwork.checked = state.layout === LAYOUT_NETWORK;
+    el.rankBy.hidden = state.layout !== LAYOUT_HIERARCHY;
+    var choices = rankLabelChoices(doc, state.rankLabel);
+    var key = JSON.stringify(choices.map(function (c) { return [c.label, c.text]; }));
+    if (key !== rankOptionsKey) {
+      var list = document.createDocumentFragment();
+      choices.forEach(function (c, i) {
+        var option = document.createElement('option');
+        option.value = String(i);
+        option.textContent = c.text;
+        list.appendChild(option);
+      });
+      while (el.rankLabel.firstChild) el.rankLabel.removeChild(el.rankLabel.firstChild);
+      el.rankLabel.appendChild(list);
+      rankOptionLabels = choices.map(function (c) { return c.label; });
+      rankOptionsKey = key;
+    }
+    var at = rankOptionLabels.indexOf(state.rankLabel);
+    if (el.rankLabel.selectedIndex !== at) el.rankLabel.selectedIndex = at;
+  }
+
   // Redraws the page from state. Later tasks add renderToolbar and
   // renderPanel.
   function render() {
@@ -3151,6 +3801,7 @@
     var missing = Model.findMissingTargets(doc);
     renderFileName();
     renderStatus(doc, missing.length);
+    renderLayoutControls(doc);
     // The list first, so it matches the doc even if drawing the graph fails.
     renderProblems(doc, missing);
     try {
@@ -3170,6 +3821,11 @@
   if (el.btnZoomOut) el.btnZoomOut.addEventListener('click', function () { zoomView('out'); });
   if (el.btnZoomIn) el.btnZoomIn.addEventListener('click', function () { zoomView('in'); });
   if (el.btnFit) el.btnFit.addEventListener('click', onFit);
+  if (el.groupLayout) {
+    el.layoutHierarchy.addEventListener('change', onArrangeControl);
+    el.layoutNetwork.addEventListener('change', onArrangeControl);
+    el.rankLabel.addEventListener('change', onArrangeControl);
+  }
   document.addEventListener('dragenter', onDragEnter);
   document.addEventListener('dragover', onDragOver);
   document.addEventListener('dragleave', onDragLeave);

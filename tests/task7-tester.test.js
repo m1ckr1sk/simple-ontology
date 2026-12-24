@@ -168,7 +168,8 @@ test('T7-tester: controls are New, Upload, Download (+ hidden file input), the f
   const focusable = HTML.match(/<(button|input|select|textarea|a\s[^>]*href|summary|details|iframe)\b|tabindex=|contenteditable/gi) || [];
   // Task 10 adds the problems list's heading (tabindex="-1", focused by script only).
   // Task 11 adds the three view buttons under the graph.
-  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button', '<button', '<button', '<input', '<input', '<button', 'tabindex=', '<button', '<button', '<button', 'tabindex=']);
+  // Task 12 adds the two layout radios and the Rank by select in the toolbar.
+  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button', '<button', '<button', '<input', '<input', '<input', '<select', '<input', '<button', 'tabindex=', '<button', '<button', '<button', 'tabindex=']);
   const b = HTML.match(/<button\b([^>]*)>([\s\S]*?)<\/button>/i);
   assert.strictEqual(b[2].trim(), 'New');
   assert.match(b[1], /title="Start a new, empty ontology"/);
@@ -178,8 +179,8 @@ test('T7-tester: controls are New, Upload, Download (+ hidden file input), the f
 
 test('T7-tester: toolbar has no controls for later tasks (Upload, Download, Node, Undo, Search...)', () => {
   const header = HTML.match(/<header\b[\s\S]*?<\/header>/i)[0];
-  // Task 9: Download is now in the toolbar.
-  for (const w of ['+ Node', 'Hierarchy', 'Network', 'Rearrange', 'Search', 'Undo', 'Redo', 'Fit']) {
+  // Task 9: Download is now in the toolbar. Task 12: Hierarchy / Network.
+  for (const w of ['+ Node', 'Rearrange', 'Search', 'Undo', 'Redo', 'Fit']) {
     assert.ok(!header.includes(w), 'header mentions ' + w);
   }
 });
