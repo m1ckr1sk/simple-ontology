@@ -91,14 +91,17 @@ function headerHtml() {
   return m[0];
 }
 
-// Update in Task 8: Upload and Download add buttons to the header.
-test('T7: the header has exactly one button, New', () => {
+// Updated in Task 8: Upload joins New. Task 9 adds Download.
+test('T7: the header has exactly two buttons, New and Upload', () => {
   const buttons = [...headerHtml().matchAll(/<button\b[^>]*>/gi)].map(m => m[0]);
-  assert.strictEqual(buttons.length, 1, buttons.join('\n'));
+  assert.strictEqual(buttons.length, 2, buttons.join('\n'));
   assert.match(buttons[0], /\bid="btn-new"/);
-  assert.match(buttons[0], /\btype="button"/);
-  // Update in Task 8: more buttons arrive with Upload and Download.
-  assert.strictEqual([...HTML.matchAll(/<button\b/gi)].length, 1, 'only one button on the page');
+  assert.match(buttons[1], /\bid="btn-upload"/);
+  for (const b of buttons) assert.match(b, /\btype="button"/);
+  // Outside the header, only the changes notice's Close button (Task 8).
+  const all = [...HTML.matchAll(/<button\b[^>]*>/gi)].map(m => m[0]);
+  assert.strictEqual(all.length, 3, all.join('\n'));
+  assert.match(all[2], /\bid="btn-close-notice"/);
 });
 
 test('T7: the page has the required ids', () => {
@@ -123,20 +126,28 @@ test('T7: the message line is the only live region', () => {
 test('T7: no toolbar role and the file name is plain text', () => {
   assert.doesNotMatch(HTML, /role="toolbar"/i);
   assert.match(tagWithId('file-name'), /^<span\b/i);
-  // Update in Task 8/9: the hidden file input for Upload and the editable
-  // file name add <input> elements.
-  assert.doesNotMatch(HTML, /<input\b/i);
+  // Task 8: the only <input> is Upload's hidden file input. Update in
+  // Task 9: the editable file name adds another.
+  const inputs = [...HTML.matchAll(/<input\b[^>]*>/gi)].map(m => m[0]);
+  assert.strictEqual(inputs.length, 1, inputs.join('\n'));
+  assert.match(inputs[0], /\bid="file-input"/);
+  assert.match(inputs[0], /\btype="file"/);
+  assert.match(inputs[0], /\shidden\b/);
+  assert.match(inputs[0], /\baccept="\.json,application\/json"/);
 });
 
-test('T7: scripts are classic and deferred, model.js before app.js', () => {
+// Updated in Task 8: the graph libraries load first.
+test('T7: scripts are classic and deferred: libraries, then model.js, then app.js', () => {
   const scripts = [...HTML.matchAll(/<script\b[^>]*>/gi)].map(m => m[0]);
-  assert.strictEqual(scripts.length, 2, scripts.join('\n'));
+  assert.strictEqual(scripts.length, 4, scripts.join('\n'));
   for (const s of scripts) {
     assert.doesNotMatch(s, /type=/i, s);
     assert.match(s, /\bdefer\b/, s);
   }
-  assert.match(scripts[0], /src="model\.js"/);
-  assert.match(scripts[1], /src="app\.js"/);
+  assert.match(scripts[0], /src="lib\/cytoscape\.min\.js"/);
+  assert.match(scripts[1], /src="lib\/cytoscape-dagre\.min\.js"/);
+  assert.match(scripts[2], /src="model\.js"/);
+  assert.match(scripts[3], /src="app\.js"/);
 });
 
 // The element with this id and its text content (tags removed, spaces collapsed).
@@ -158,7 +169,9 @@ test('T7: the page title and wording', () => {
   assert.strictEqual(btn.text, 'New');
   assert.match(btn.attrs, /\btitle="Start a new, empty ontology"/);
   assert.strictEqual(elementWithId('panel-empty').text, 'Nothing selected.');
-  assert.strictEqual(elementWithId('graph-empty').text, 'No nodes yet');
+  // Updated in Task 8: the Upload line.
+  assert.strictEqual(elementWithId('graph-empty').text,
+    'No nodes yet Upload a .json file, or drag one onto this page, to open an ontology.');
 });
 
 test('T7: app.js never builds HTML from text', () => {

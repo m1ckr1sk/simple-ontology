@@ -161,9 +161,11 @@ test('T7-tester: exactly one h1, hidden, "Ontology graph editor"', () => {
   assert.strictEqual(h1s[0][2].trim(), 'Ontology graph editor');
 });
 
-test('T7-tester: only control on the page is New, with the agreed tooltip and visible label', () => {
+// Updated in Task 8: Upload, its hidden file input, and the changes
+// notice's Close button and scrollable list (hidden until a file opens).
+test('T7-tester: controls are New, Upload (+ hidden file input) and the notice; New keeps its tooltip and label', () => {
   const focusable = HTML.match(/<(button|input|select|textarea|a\s[^>]*href|summary|details|iframe)\b|tabindex=|contenteditable/gi) || [];
-  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button']);
+  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button', '<button', '<input', '<button', 'tabindex=']);
   const b = HTML.match(/<button\b([^>]*)>([\s\S]*?)<\/button>/i);
   assert.strictEqual(b[2].trim(), 'New');
   assert.match(b[1], /title="Start a new, empty ontology"/);
@@ -173,7 +175,7 @@ test('T7-tester: only control on the page is New, with the agreed tooltip and vi
 
 test('T7-tester: toolbar has no controls for later tasks (Upload, Download, Node, Undo, Search...)', () => {
   const header = HTML.match(/<header\b[\s\S]*?<\/header>/i)[0];
-  for (const w of ['Upload', 'Download', '+ Node', 'Hierarchy', 'Network', 'Rearrange', 'Search', 'Undo', 'Redo', 'Fit']) {
+  for (const w of ['Download', '+ Node', 'Hierarchy', 'Network', 'Rearrange', 'Search', 'Undo', 'Redo', 'Fit']) {
     assert.ok(!header.includes(w), 'header mentions ' + w);
   }
 });
@@ -199,7 +201,9 @@ test('T7-tester: status line text and not a live region; nothing else is live', 
 });
 
 test('T7-tester: graph area shows "No nodes yet", panel has h2 Details and "Nothing selected."', () => {
-  assert.strictEqual(strip(innerOf('graph-empty')), 'No nodes yet');
+  // Updated in Task 8: the Upload line.
+  assert.strictEqual(strip(innerOf('graph-empty')),
+    'No nodes yet Upload a .json file, or drag one onto this page, to open an ontology.');
   assert.doesNotMatch(tagWithId('graph-empty')[0], /\bhidden\b/);
   const panel = HTML.match(/<section id="panel"[\s\S]*?<\/section>/)[0];
   assert.match(panel, /<h2\b[^>]*>Details<\/h2>/);
@@ -232,9 +236,10 @@ test('T7-tester: no outside URLs, web fonts or CDN in html/css/app.js', () => {
     assert.doesNotMatch(src, /@import|@font-face/i, name);
     assert.doesNotMatch(src, /\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource/, name);
   }
-  // every src/href in the html is a local relative file or a data: URL
+  // every src/href in the html is a local relative file (Task 8: or a
+  // script in lib/) or a data: URL
   for (const m of HTML.matchAll(/\b(?:src|href)="([^"]*)"/g)) {
-    assert.match(m[1], /^(data:|[a-z0-9_-]+\.(js|css)$)/i, m[1]);
+    assert.match(m[1], /^(data:|[a-z0-9_-]+\.(js|css)$|lib\/[a-z0-9_.-]+\.js$)/i, m[1]);
   }
   assert.doesNotMatch(CSS, /url\(/i);
 });
@@ -267,9 +272,16 @@ test('T7-tester: style.css has the agreed breakpoint, 20rem panel, 44px buttons 
 
 function fakeEl(id) {
   const listeners = {};
+  const attrs = {};
   return {
-    id, textContent: '', hidden: false, title: '',
+    id, textContent: '', hidden: false, title: '', value: '', files: null,
     parentNode: { title: '' },
+    attrs,
+    setAttribute(name, v) { attrs[name] = String(v); },
+    removeAttribute(name) { delete attrs[name]; },
+    getAttribute(name) { return name in attrs ? attrs[name] : null; },
+    click() {},
+    focus() {},
     addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
     fire(type) { for (const fn of listeners[type] || []) fn({ type, preventDefault() {} }); },
     listeners
@@ -278,7 +290,10 @@ function fakeEl(id) {
 
 function bootPage() {
   const ids = ['btn-new', 'file-name', 'messages', 'graph-empty', 'status-line', 'graph', 'panel',
-    'panel-empty', 'workspace', 'graph-area', 'file-status'];
+    'panel-empty', 'workspace', 'graph-area', 'file-status',
+    // Task 8
+    'btn-upload', 'file-input', 'open-notice', 'open-notice-heading', 'open-notice-list',
+    'open-notice-footer', 'btn-close-notice', 'drop-overlay'];
   const els = {};
   for (const id of ids) els[id] = fakeEl(id);
   // HTML starting text
@@ -328,7 +343,8 @@ test('T7-tester: start-up adds no globals besides OntologyModel and registers no
   const keys = Object.keys(p.ctx).filter(k => !['Intl', 'console', 'document', 'window', 'setTimeout',
     'clearTimeout', 'confirm', 'alert', 'OntologyModel'].includes(k));
   assert.deepStrictEqual(keys, []);
-  assert.deepStrictEqual(Object.keys(p.docListeners), []);
+  // Task 8 adds drag-and-drop listeners on document; still no key listener.
+  assert.deepStrictEqual(Object.keys(p.docListeners).filter(t => /^key/i.test(t)), []);
 });
 
 test('T7-tester: New shows the agreed message, keeps the counts and asks nothing', () => {

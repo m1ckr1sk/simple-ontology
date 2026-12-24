@@ -6,6 +6,8 @@
   <title>ontology.json – Ontology graph editor</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
+  <script src="lib/cytoscape.min.js" defer></script>
+  <script src="lib/cytoscape-dagre.min.js" defer></script>
   <script src="model.js" defer></script>
   <script src="app.js" defer></script>
 </head>
@@ -14,6 +16,8 @@
     <h1 class="visually-hidden">Ontology graph editor</h1>
     <div class="toolbar-group" id="group-file">
       <button type="button" id="btn-new" title="Start a new, empty ontology">New</button>
+      <button type="button" id="btn-upload" title="Open a .json ontology file from your computer">Upload</button>
+      <input type="file" id="file-input" accept=".json,application/json" hidden aria-label="Choose an ontology file to upload">
     </div>
     <div id="file-status">
       <span class="visually-hidden">File: </span><span id="file-name">ontology.json</span>
@@ -22,12 +26,20 @@
 
   <div id="messages" role="status" aria-live="polite"></div>
 
+  <section id="open-notice" aria-labelledby="open-notice-heading" hidden>
+    <h2 id="open-notice-heading"></h2>
+    <button type="button" id="btn-close-notice">Close notice</button>
+    <ul id="open-notice-list" tabindex="0" aria-labelledby="open-notice-heading"></ul>
+    <p id="open-notice-footer"></p>
+  </section>
+
   <main id="workspace">
     <section id="graph-area" aria-labelledby="graph-heading">
       <h2 id="graph-heading" class="visually-hidden">Graph</h2>
-      <div id="graph"></div>
+      <div id="graph" role="img" aria-label="Graph of ontology.json: no nodes yet."></div>
       <div id="graph-empty">
         <p>No nodes yet</p>
+        <p class="graph-empty-hint">Upload a .json file, or drag one onto this page, to open an ontology.</p>
       </div>
       <p id="status-line">0 nodes, 0 connections</p>
     </section>
@@ -37,5 +49,12 @@
       <p id="panel-empty">Nothing selected.</p>
     </section>
   </main>
+
+  <div id="drop-overlay" aria-hidden="true" hidden>
+    <div class="drop-box">
+      <p class="drop-title">Drop the .json file to open it</p>
+      <p class="drop-note">The file is read on this computer and is not sent anywhere.</p>
+    </div>
+  </div>
 </body>
 </html>

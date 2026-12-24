@@ -218,7 +218,61 @@ Status: Done. 558 of 558 tests pass (`tests/task7.test.js` and `tests/task7-test
 
 ## Task 8: Upload a file and see it as a hierarchy
 
-Status: Not started. **The user must approve downloading the libraries into `lib/` before this task starts.**
+Status: Done. 726 of 726 tests pass (`tests/task8.test.js` and `tests/task8-tester.test.js`). Checked in headless Chrome and Edge, by `file://` and over http.
+
+- **Results:**
+  - AC 1, AC 8, AC 12 (graph part) and AC 14 pass.
+  - The 500-node test file opens in about 0.55 s on this machine (AC 11). A timing on a typical laptop is still needed (Task 23).
+- **Fix rounds:** three rounds plus one extra round the user approved. They fixed:
+  - labels squeezed against or hidden under nodes, and the spacing between nodes in a row;
+  - self-loops vanishing on wide nodes, and loops drawn on top of each other;
+  - edges running behind other nodes, which are now rerouted;
+  - labels breaking mid-word, which are now wrapped by our own code at spaces, capped at 3 lines with "…";
+  - several slow cases: a regex on long runs of spaces, zero-width text, and many parallel edges or loops;
+  - wrong or stuck error messages.
+- **Known limitations:**
+  - Opening 3,000 self-loops on one node takes about 3.7 s, and opening another file after that takes about 4.5 s. The remaining cost is inside Cytoscape.
+  - In dense hubs, some lines pass behind other connections' labels.
+  - At fit zoom, the 500-node file has some labels touching other boxes. Zoom arrives in Task 11.
+- **Follow-ups (reviewer "should fix", not blocking), to do early in a later task:**
+  - Destroy and recreate the Cytoscape instance when a new file opens (removing a large loop bundle takes about 4 s, recreating about 4 ms).
+  - Add a test for an error thrown inside the layout's `stop` callback.
+  - List the Cytoscape internals relied on: styles set on removed elements survive `restore()`, removed edges count as loops, and `CY_LABEL_BOUNDS_MARGIN` comes from `bounds.mjs`. After a library upgrade, recheck the par1000 and loops3000 timings.
+  - Add `'control-point-distances': 0` to the edge style, and add fallback edges in file order.
+  - Comment nits: labels can be as narrow as 0.6 px per grapheme, and leading zero-width text counts towards the cut.
+- **For Task 11:** Cytoscape fires `resize` when an attribute of `#graph` changes, and the page refits on every resize. Stop refitting once the user has zoomed or panned. Route edges again when the layout changes, or remove the per-edge styles.
+- **For Task 14:** route from the final positions before animating. The remove-all/add-all redraw needs a different approach for large bundles.
+- **Manual checks for the user:**
+  1. In Chrome, Edge and Firefox (opened by double-click), upload `animals.json`. Expect 4 nodes with Living thing at the top, 4 labelled arrows, and "4 nodes, 4 connections".
+  2. Drag a file onto the page: the overlay should appear. A `.txt` file should be refused.
+  3. A file with a broken comma should show a red error giving its line, and the old graph should stay.
+  4. On a typical laptop, a 500-node file should open in under 2 s.
+  5. Uploading the same file twice should give an identical picture.
+  6. With a screen reader, the "Opening…" and "Opened…" messages and the graph's label should be read out.
+
+The user approved the libraries, which are now in `lib/`. Both were copied unchanged from npm and match its published integrity hashes; `lib/** -text` is set in `.gitattributes`.
+
+- `lib/cytoscape.min.js`: Cytoscape.js 3.35.1, MIT. Licence in `lib/LICENSE-cytoscape`.
+- `lib/cytoscape-dagre.min.js` and its `.map` file: cytoscape-dagre 4.1.0, MIT, with dagre v3 built in. Licence in `lib/LICENSE-cytoscape-dagre`.
+
+The Network layout libraries (cytoscape-fcose 2.2.0, cose-base 2.2.0 and layout-base 2.0.1, all MIT) need the user's approval before Task 11. cytoscape-edgehandles needs approval before Task 18.
+
+**Decisions (user, Task 8):**
+
+- Refuse files whose names don't end in `.json` (ignoring case), and files over 10 MB, before reading them.
+- Long node names wrap at about 160px and show at most 5 lines, ending in "…". The full name appears in the panel and on hover (Task 13).
+- Until Task 10, connections to missing nodes are not drawn. They are still counted in the status line, and the open message mentions them.
+- Zoom, pan, dragging and selection stay off until Task 11 (Fit to screen) and Tasks 13 and 19.
+- When several files are dropped at once, open none (the designers' recommendation).
+
+**Design:**
+
+- Upload button and hidden file input; drop anywhere on the page, with an overlay.
+- `file.text()`, then `parseOntology`, then `openDoc`.
+- Refusals go in the message line and leave everything unchanged.
+- Warnings go in a closable `#open-notice`.
+- The graph uses `docToElements`, with ids `'n'+name` and `'e'+JSON.stringify([from,to,label])`, and our own `wrapLabel` with measured sizes.
+- dagre runs with `rankDir: 'BT'` on all nodes plus only the edges labelled exactly `state.rankLabel`.
 
 - **User can:** upload a `.json` file, using the Upload button or by dragging the file onto the page, and see it drawn as a hierarchy. If the file is refused, the user sees why and keeps the current graph. Any warnings about repeats or unknown fields are shown.
 - **Spec:** Opening and saving files, row "Upload", and the sentence "An uploaded file is read inside the page"; "Checks when a file opens", rows 1, 3 and 4 shown to the user; Arranging the graph, items 1 (Hierarchy only), 2 (default label "is a") and 6; Reading the graph, item 1; Technical design ("No outside requests", "Safe text", "Repeatable layout", Hierarchy part).
