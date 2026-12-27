@@ -948,6 +948,47 @@
     return list;
   }
 
+  /*
+   * nodeDetails(doc, name) -> what the panel shows for the node named
+   * exactly `name`, or null if there is no such node:
+   *   { name, description,
+   *     from: [{ to, label, missing }] - its connections, in order; missing
+   *           is true when no node is named exactly `to`;
+   *     to:   [{ from, label }] - connections to it, in node order then
+   *           connection order (see incomingConnections) }
+   * A self-loop appears in both lists. Labels are '' when blank. Takes
+   * time in proportion to the size of doc, and never throws.
+   */
+  function nodeDetails(doc, name) {
+    try {
+      if (!doc || !Array.isArray(doc.nodes) || typeof name !== 'string') return null;
+      var names = new Set();
+      var node = null;
+      doc.nodes.forEach(function (n) {
+        if (!n || typeof n.name !== 'string') return;
+        names.add(n.name);
+        if (node === null && n.name === name) node = n;
+      });
+      if (node === null) return null;
+      var from = (Array.isArray(node.connections) ? node.connections : []).filter(function (c) {
+        return c && typeof c.to === 'string';
+      }).map(function (c) {
+        return { to: c.to, label: typeof c.label === 'string' ? c.label : '', missing: !names.has(c.to) };
+      });
+      var to = incomingConnections(doc, name).map(function (c) {
+        return { from: c.from, label: typeof c.label === 'string' ? c.label : '' };
+      });
+      return {
+        name: node.name,
+        description: typeof node.description === 'string' ? node.description : '',
+        from: from,
+        to: to
+      };
+    } catch (e) {
+      return null;
+    }
+  }
+
   /* ------------------------------------------- edit rules: connections */
 
   /*
@@ -1423,6 +1464,7 @@
     setDescription: setDescription,
     deleteNode: deleteNode,
     incomingConnections: incomingConnections,
+    nodeDetails: nodeDetails,
     findNodeIndex: findNodeIndex,
     addConnection: addConnection,
     setConnectionLabel: setConnectionLabel,

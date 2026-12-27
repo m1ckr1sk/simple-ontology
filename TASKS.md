@@ -535,7 +535,31 @@ Status: Done
 
 ## Task 13: Select a node, read its description and view it in the panel
 
-Status: Not started
+Status: Done
+
+**Decisions (lead; both designers agreed, and the spec needs keyboard focus on nodes):**
+
+- **Keyboard:**
+  - The graph becomes one Tab stop (`tabindex="0"`, `role="application"`, `aria-roledescription="graph"`).
+  - Arrow keys move a focus ring to the nearest node in that direction (a 45° cone, scored as along + 2 × across, no wrap). Enter or Space selects; Escape clears the selection and hides the tip.
+  - The view pans just enough to keep the focused node in view, which sets `viewMoved`.
+  - Arrow keys are kept for moving between nodes, never for panning (this settles the question for Task 22).
+  - A second live region, `#graph-live`, announces focus and selection, so `#messages` stays for file messages.
+- **Selecting with the mouse:** a click or tap on a node selects it (a drag still pans), and a click on empty space clears the selection. Clicking never moves the view.
+- **The panel:**
+  - Node details go above `#problems`.
+  - In the connection lists, the other node's name is a button that selects it. It pans only if that node is off screen, and moves focus to the name.
+  - Loops show "(this node)" and missing targets show "(missing node)", with no button for either.
+- **Highlight:**
+  - Our own classes, with Cytoscape selection kept off. The selected node gets a thick double border, and edges touching it are drawn thicker. Everything else is dimmed.
+  - The border, outline and highlighted-edge widths are bypassed with zoom-scaled values, so they stay visible at low zoom.
+  - The class rules never set routing properties.
+- **Labels when zoomed out:** names and labels stay hidden even when selected. The tooltip, the panel and the footer note ("Selected: Dog") give the name.
+- **Tooltip:** `#node-tip` is an HTML overlay (`aria-hidden`, `pointer-events: none`) that shows the name and description, cut at 300 graphemes.
+  - It appears 400 ms after the mouse rests on a node, straight away for keyboard focus, and never on touch.
+  - It is positioned from `renderedBoundingBox`. No attributes that change on hover are put on `#graph`, because they fire `resize`.
+- **Keeping the selection:** it is cleared on Upload and New. It is kept across undo, redo, edits, layout or Rank by changes, zoom and Fit, as long as the node still exists.
+
 
 - **User can:** hover over a node, or move keyboard focus to it, to read its description. Selecting a node highlights it and its direct neighbours, dims the rest, and shows the node's name, description, outgoing connections and incoming connections in the side panel. Editing is not possible yet.
 - **Spec:** Reading the graph, items 2 and 3; main-screen sketch (panel sections "Connections from" and "Connections to"); Quality targets, Accessibility (colour alone never carries meaning).
@@ -546,6 +570,53 @@ Status: Not started
   - A description containing HTML shows as plain text (AC 12, panel part).
 - **UX design:** Yes. **Very small:** No.
 - **Note from Task 10:** the "Connections to missing nodes" list (`#problems`) sits at the top of the panel. Put the node details above it, or let the list collapse, so keyboard users needn't Tab past hundreds of Remove buttons to reach them.
+
+**Results (Task 13):**
+
+- `node --test`: 1112 tests, all pass. New model function: `Model.nodeDetails`.
+- The tester's browser scripts ran in headless Chrome and Edge, both by file:// and over http:
+  - drive.js: 92 of 93 in each of the four setups. The one fail is the accepted "realistic 500-node file in Hierarchy at fit" (see Known limits).
+  - misc.js: 23 of 23.
+  - press.js: each of 72 presses of different lengths and movements did exactly one thing (select, clear or pan), in each browser.
+- Passed: spec "Reading the graph" items 2 and 3, and the panel part of AC 12 (a description containing HTML shows as plain text). The highlight uses a double border, thicker edges and dimming, so it is not shown by colour alone.
+- Fix round 1:
+  - The stress file with 3,000 loops on one node froze for about 100 s; loop edge widths no longer change.
+  - Zooming a 1,000-edge file was slow; widths now update in steps, 150 ms after zooming stops.
+  - A stale hover tip after a redraw.
+  - Presses that moved 4–4.5 px did nothing.
+  - The selection was lost after a failed redraw.
+  - Panel focus could scroll the page.
+  - One Escape now hides the tip and clears the selection.
+  - Tabbing into the graph no longer counts as moving the view.
+  - Escape is ignored while busy.
+- Fix round 2:
+  - The view came back 24 px off after a failed open with a zoomed view; it now comes back exactly.
+  - Selection changes only touch elements whose classes change. In the 3,000-loop file, selecting or clearing an ordinary node went from about 1 s to about 0.2–0.4 s.
+  - A test for the 150 ms delay.
+  - After a failed change or open, focus goes back to the same element in the details instead of the panel heading.
+- Code review: nothing to fix after either round.
+
+**Known limits:**
+
+- **Spec exception, accepted by the user:** a node with more than 200 loops, and its loops, are not dimmed when another node is selected. Spec "Reading the graph" item 3 says "dims the rest". This keeps clicks fast in the 3,000-loop stress file. Normal files dim as specified.
+- In the 3,000-loop stress file, anything involving the node with the loops is slow:
+  - selecting it, clearing it or switching to and from it: 1–2.2 s;
+  - moving keyboard focus onto it: 0.9–1.4 s;
+  - zoom keys while it is selected and focused: about 2 s.
+  
+  The file is well beyond the spec's size targets.
+- In the realistic 500-node file in Hierarchy at fit zoom, nodes are about 2 px wide, so the highlight can't be seen. This is the wide-band limit from Task 11, left for Task 23. Network is the workaround.
+- After an undo or redo, successful or failed, the panel or page scrolls to bring the focused connection button into view. This is minor.
+- Two-finger trackpad scrolling zooms instead of panning (Cytoscape's behaviour).
+- At 360 px wide, a long focus tip can cover its node.
+
+**Check by hand:**
+
+- Firefox and Safari.
+- A screen reader on the graph (focus and selection announcements) and on the panel.
+- Touch on a real phone or tablet: tap to select, no tooltip.
+- Hover tooltip timing with a real mouse.
+- Real forced-colours (High Contrast) mode: the highlight should still show.
 
 ## Task 14: Add and edit nodes, with undo and redo
 

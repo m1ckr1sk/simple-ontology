@@ -169,7 +169,8 @@ test('T7-tester: controls are New, Upload, Download (+ hidden file input), the f
   // Task 10 adds the problems list's heading (tabindex="-1", focused by script only).
   // Task 11 adds the three view buttons under the graph.
   // Task 12 adds the two layout radios and the Rank by select in the toolbar.
-  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button', '<button', '<button', '<input', '<input', '<input', '<select', '<input', '<button', 'tabindex=', '<button', '<button', '<button', 'tabindex=']);
+  // Task 13 adds the panel's heading and the node's name (tabindex="-1", focused by script only).
+  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button', '<button', '<button', '<input', '<input', '<input', '<select', '<input', '<button', 'tabindex=', '<button', '<button', '<button', 'tabindex=', 'tabindex=', 'tabindex=']);
   const b = HTML.match(/<button\b([^>]*)>([\s\S]*?)<\/button>/i);
   assert.strictEqual(b[2].trim(), 'New');
   assert.match(b[1], /title="Start a new, empty ontology"/);
@@ -201,8 +202,9 @@ test('T7-tester: message line is role=status and empty in the HTML', () => {
 test('T7-tester: status line text and not a live region; nothing else is live', () => {
   assert.strictEqual(strip(innerOf('status-line')), '0 nodes, 0 connections');
   assert.doesNotMatch(tagWithId('status-line')[0], /aria-live|role=|aria-atomic/);
-  assert.strictEqual((HTML.match(/aria-live=|role="(status|alert|log)"/g) || []).length, 2,
-    'only #messages should carry role=status / aria-live');
+  // Task 13 adds #graph-live (aria-live="polite") for the graph's keyboard focus.
+  assert.strictEqual((HTML.match(/aria-live=|role="(status|alert|log)"/g) || []).length, 3,
+    'only #messages and #graph-live should carry role=status / aria-live');
   assert.doesNotMatch(HTML, /role="alert"/);
 });
 

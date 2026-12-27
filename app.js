@@ -1274,13 +1274,17 @@
   // 4 nodes, 4 connections.' or 'Graph of plants.json, arranged as a
   // network: 12 nodes, 15 connections.' layout defaults to Hierarchy and
   // rankLabel to "is a".
-  function graphLabel(fileName, doc, layout, rankLabel) {
+  // With selected (a node's name), ' Selected: Dog.' is added (the name
+  // cut at 40 characters).
+  function graphLabel(fileName, doc, layout, rankLabel, selected) {
     var count = (doc && Array.isArray(doc.nodes)) ? doc.nodes.length : 0;
     if (count === 0) return 'Graph of ' + cleanFileName(fileName) + ': no nodes yet.';
     var how = layout === LAYOUT_NETWORK
       ? 'a network'
       : 'a hierarchy ranked by ' + quoteName(typeof rankLabel === 'string' ? rankLabel : DEFAULT_RANK_LABEL);
-    return 'Graph of ' + cleanFileName(fileName) + ', arranged as ' + how + ': ' + statusText(doc) + '.';
+    var text = 'Graph of ' + cleanFileName(fileName) + ', arranged as ' + how + ': ' + statusText(doc) + '.';
+    if (typeof selected === 'string') text += ' Selected: ' + shortText(selected, HEADING_NAME_MAX) + '.';
+    return text;
   }
 
   // ------------------------------------- connections to missing nodes
@@ -2113,6 +2117,291 @@
     return text;
   }
 
+  // ------------------------------------------------- selection and details
+
+  /*
+   * plainText(s) -> text from the file shown in full (the panel, the tip):
+   * line breaks kept (CR LF and CR become LF), tabs kept, bidirectional
+   * controls removed, other control characters and DEL shown as U+FFFD.
+   * displayText without its cut.
+   */
+  var SHOWN_AS_REPLACEMENT_IN_FULL = /[\u0000-\u0008\u000B-\u001F\u007F]/g;
+
+  function plainText(s) {
+    return String(s).replace(/\r\n?/g, '\n').replace(BIDI_CONTROLS, '').replace(SHOWN_AS_REPLACEMENT_IN_FULL, '\uFFFD');
+  }
+
+  // shortText(s, max) -> plainText(s) cut to max characters (grapheme
+  // clusters) with "…".
+  function shortText(s, max) {
+    return cutGraphemes(plainText(s), max);
+  }
+
+  var SPOKEN_TEXT_MAX = 200;   // names and descriptions read out by #graph-live
+  var TIP_NAME_MAX = 200;
+  var TIP_DESCRIPTION_MAX = 300;
+  var HEADING_NAME_MAX = 40;   // "Connections from <name>" and the footer note
+  var NO_DESCRIPTION = 'No description.';
+  var TIP_MORE = 'Select the node to read all of it.';
+  var SELECTION_CLEARED = 'Selection cleared.';
+  var SELECTION_NOTE_NARROW = ' (details below the graph)';
+
+  function isBlank(s) {
+    return typeof s !== 'string' || s.trim() === '';
+  }
+
+  /*
+   * tipContent(name, description) -> { name, description, empty, cut }: the
+   * text of the hover and focus tip. The name is cut at 200 characters and
+   * the description at 300 (cut: true, and the tip adds "Select the node
+   * to read all of it."); an empty description is "No description."
+   * (empty: true).
+   */
+  function tipContent(name, description) {
+    var shownName = shortText(typeof name === 'string' ? name : '', TIP_NAME_MAX);
+    if (isBlank(description)) return { name: shownName, description: NO_DESCRIPTION, empty: true, cut: false };
+    var full = plainText(description);
+    var shown = cutGraphemes(full, TIP_DESCRIPTION_MAX);
+    return { name: shownName, description: shown, empty: false, cut: shown !== full };
+  }
+
+  // Ends a sentence with a full stop unless it already ends with one (or
+  // another sentence ending).
+  function sentence(text) {
+    return /[.!?\u2026\u3002]["')\]\u201D\u2019]*$/.test(text) ? text : text + '.';
+  }
+
+  // connectedTo(details, other) -> true when a connection runs between the
+  // node of details (Model.nodeDetails) and the node named other.
+  function connectedTo(details, other) {
+    if (!details || typeof other !== 'string') return false;
+    return details.from.some(function (c) { return c.to === other && !c.missing; }) ||
+      details.to.some(function (c) { return c.from === other; });
+  }
+
+  /*
+   * focusAnnouncement(details, selected) -> what #graph-live says when
+   * keyboard focus moves to a node: 'Animal. A living thing that eats and
+   * moves. 1 connection from it, 2 to it.' details is Model.nodeDetails for
+   * the node; selected is the selected node's name or null. Adds
+   * ' Selected.' when it is the selected node, or ' Connected to Dog.' when
+   * it is connected to the selected node Dog. Names and descriptions are
+   * cut at 200 characters.
+   */
+  function focusAnnouncement(details, selected) {
+    if (!details) return '';
+    var text = shortText(details.name, SPOKEN_TEXT_MAX) + '. ' +
+      (isBlank(details.description) ? NO_DESCRIPTION : sentence(shortText(details.description, SPOKEN_TEXT_MAX).trim())) +
+      ' ' + plural(details.from.length, 'connection', 'connections') + ' from it, ' +
+      numberFormat.format(details.to.length) + ' to it.';
+    if (typeof selected === 'string') {
+      if (selected === details.name) text += ' Selected.';
+      else if (connectedTo(details, selected)) text += ' Connected to ' + shortText(selected, SPOKEN_TEXT_MAX) + '.';
+    }
+    return text;
+  }
+
+  // selectedAnnouncement(name) -> 'Selected Animal. Its details are in the panel.'
+  function selectedAnnouncement(name) {
+    return 'Selected ' + shortText(name, SPOKEN_TEXT_MAX) + '. Its details are in the panel.';
+  }
+
+  // noNodeFurther(direction) -> 'No node further right.' (left, up, down).
+  function noNodeFurther(direction) {
+    return 'No node further ' + direction + '.';
+  }
+
+  // selectionNoteText(name) -> 'Selected: Dog' (the name cut at 40).
+  function selectionNoteText(name) {
+    return 'Selected: ' + shortText(name, HEADING_NAME_MAX);
+  }
+
+  // panelEmptyText(hasNodes) -> what the panel says with nothing selected.
+  function panelEmptyText(hasNodes) {
+    return hasNodes
+      ? 'Nothing selected. Click a node to see its details here. With the keyboard, Tab to the graph, use the arrow keys, then press Enter.'
+      : 'Nothing selected.';
+  }
+
+  /*
+   * nearestInDirection(points, fromId, direction) -> the id of the point to
+   * move keyboard focus to from the point fromId, or null when there is
+   * none. points: [{ id, x, y }] (screen axes: y grows downwards);
+   * direction: 'left' | 'right' | 'up' | 'down'. Only points within 45
+   * degrees of the direction count; the lowest score (distance along the
+   * direction + 2 x distance across it) wins, ties going to the earlier
+   * point. Never wraps round.
+   */
+  var DIRECTIONS = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+
+  function nearestInDirection(points, fromId, direction) {
+    var d = Object.prototype.hasOwnProperty.call(DIRECTIONS, direction) ? DIRECTIONS[direction] : null;
+    if (!d || !Array.isArray(points)) return null;
+    var from = null;
+    for (var i = 0; i < points.length; i++) {
+      if (points[i] && points[i].id === fromId) {
+        from = points[i];
+        break;
+      }
+    }
+    if (!from) return null;
+    var best = null;
+    var bestScore = Infinity;
+    for (var j = 0; j < points.length; j++) {
+      var p = points[j];
+      if (!p || p.id === fromId) continue;
+      var dx = p.x - from.x;
+      var dy = p.y - from.y;
+      var along = dx * d[0] + dy * d[1];
+      var across = Math.abs(dx * d[1] - dy * d[0]);
+      if (!(along > 0) || across > along) continue;
+      var score = along + 2 * across;
+      if (score < bestScore) {
+        best = p.id;
+        bestScore = score;
+      }
+    }
+    return best;
+  }
+
+  /*
+   * panToShow(box, size, margin) -> { x, y }: the smallest pan that brings
+   * box ({ x1, y1, x2, y2 }, on screen) at least margin px inside a view of
+   * size ({ w, h }); null when it already is. On an axis where the box
+   * (plus margins) is larger than the view, the box is centred instead.
+   */
+  function panToShow(box, size, margin) {
+    var m = (typeof margin === 'number' && margin > 0) ? margin : 0;
+    function ok(v) { return typeof v === 'number' && isFinite(v); }
+    if (!box || !size || !ok(box.x1) || !ok(box.x2) || !ok(box.y1) || !ok(box.y2) || !ok(size.w) || !ok(size.h)) return null;
+    function axis(lo, hi, len) {
+      if (hi - lo > len - 2 * m) return len / 2 - (lo + hi) / 2;
+      if (lo < m) return m - lo;
+      if (hi > len - m) return len - m - hi;
+      return 0;
+    }
+    var x = axis(box.x1, box.x2, size.w);
+    var y = axis(box.y1, box.y2, size.h);
+    if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) return null;
+    return { x: x, y: y };
+  }
+
+  /*
+   * tipPlacement(nodeBox, tipSize, areaSize, gap) -> { left, top, placement }:
+   * where the tip goes, in the graph's own px. Centred above the node, gap
+   * px clear of it (default 8); below it when there is no room above; kept
+   * inside the area sideways. Only when there is room on neither side is
+   * it put on the side with more room, kept inside the area.
+   */
+  function tipPlacement(nodeBox, tipSize, areaSize, gap) {
+    var g = (typeof gap === 'number' && gap >= 0) ? gap : 8;
+    var b = nodeBox;
+    var left = (b.x1 + b.x2) / 2 - tipSize.w / 2;
+    left = Math.max(0, Math.min(left, areaSize.w - tipSize.w));
+    var above = b.y1 - g - tipSize.h;
+    var below = b.y2 + g;
+    var lowest = Math.max(0, areaSize.h - tipSize.h);
+    if (above >= 0) return { left: left, top: Math.min(above, lowest), placement: 'above' };
+    if (below + tipSize.h <= areaSize.h) return { left: left, top: below, placement: 'below' };
+    if (b.y1 >= areaSize.h - b.y2) return { left: left, top: 0, placement: 'above' };
+    return { left: left, top: Math.min(Math.max(0, below), lowest), placement: 'below' };
+  }
+
+  /*
+   * focusStart(points, centre, selectedId, lastId) -> the id keyboard focus
+   * goes to when the graph gets focus: the selected node, else the node
+   * focused last, else the point nearest centre ({ x, y }; ties go to the
+   * earlier point). null when there are no points.
+   */
+  function focusStart(points, centre, selectedId, lastId) {
+    var list = Array.isArray(points) ? points.filter(Boolean) : [];
+    function has(id) {
+      return id !== null && id !== undefined && list.some(function (p) { return p.id === id; });
+    }
+    if (has(selectedId)) return selectedId;
+    if (has(lastId)) return lastId;
+    var best = null;
+    var bestD = Infinity;
+    var c = centre || { x: 0, y: 0 };
+    list.forEach(function (p) {
+      var d = (p.x - c.x) * (p.x - c.x) + (p.y - c.y) * (p.y - c.y);
+      if (d < bestD) {
+        best = p.id;
+        bestD = d;
+      }
+    });
+    return best;
+  }
+
+  /*
+   * The highlight's widths (GRAPH_STYLE's sel, hl and focus-ring rules)
+   * and the least they may be on screen. Below about zoom 1 they would get
+   * too thin to see, so zoomWidths(zoom) gives the widths (in graph px)
+   * that keep them at least that wide on screen; the page sets them on the
+   * few highlighted elements only.
+   */
+  var SELECTED_BORDER = 6;
+  var FOCUS_OUTLINE = 3;
+  var FOCUS_OFFSET = 4;
+  var HIGHLIGHT_WIDTH = 3;
+  var EDGE_WIDTH = 1.5;
+  var EDGE_ARROW_SCALE = 1.2;
+
+  // Cytoscape's arrowhead size for a line width (getArrowWidth in
+  // lib/cytoscape.min.js): max((13.37 x width) ^ 0.9, 29) x arrow-scale.
+  function arrowSize(width, scale) {
+    return Math.max(Math.pow(13.37 * width, 0.9), 29) * scale;
+  }
+
+  // arrowScaleFor(width) -> the arrow-scale that draws the arrowhead of a
+  // line that wide the same size as on an ordinary edge.
+  function arrowScaleFor(width) {
+    return arrowSize(EDGE_WIDTH, EDGE_ARROW_SCALE) / arrowSize(width, 1);
+  }
+
+  /*
+   * widthZoom(zoom) -> the zoom the highlight's widths are worked out for:
+   * 1 at zoom 1 and above, else the zoom rounded down to a step of a
+   * quarter of a doubling (2 ^ -0.25, 2 ^ -0.5, ...). Rounding down keeps
+   * the widths at least as wide on screen as zoomWidths asks; the steps
+   * mean the widths change only now and then while zooming, not on every
+   * frame (changing them makes Cytoscape redo the edges' shapes).
+   */
+  var WIDTH_STEPS_PER_DOUBLING = 4;
+
+  function widthZoom(zoom) {
+    if (typeof zoom !== 'number' || !isFinite(zoom) || zoom <= 0 || zoom >= 1) return 1;
+    var step = Math.floor(Math.log(zoom) / Math.LN2 * WIDTH_STEPS_PER_DOUBLING + 1e-9);
+    return Math.pow(2, step / WIDTH_STEPS_PER_DOUBLING);
+  }
+
+  /*
+   * Connections whose width never changes with the highlight: loops (for
+   * Cytoscape, changing a loop's width redoes every loop on that node,
+   * which takes minutes with thousands of them), and every connection of a
+   * node with more than WIDE_EDGE_LIMIT others (the same kind of work, and
+   * so many lines are no clearer drawn thicker). Those are highlighted by
+   * colour and by being drawn above the rest; the selected node's double
+   * border and the fading of everything else still show the selection.
+   * Likewise a node with more than WIDE_EDGE_LIMIT loops keeps its border
+   * width when selected (any change to its size redoes all its loops
+   * again): its border is dashed and dark instead (sel-thin), never only
+   * a colour.
+   */
+  var WIDE_EDGE_LIMIT = 200;
+
+  function zoomWidths(zoom) {
+    var z = (typeof zoom === 'number' && isFinite(zoom) && zoom > 0) ? zoom : 1;
+    var line = Math.max(HIGHLIGHT_WIDTH, 2.5 / z);
+    return {
+      border: Math.max(SELECTED_BORDER, 4 / z),
+      outline: Math.max(FOCUS_OUTLINE, 3 / z),
+      offset: Math.max(FOCUS_OFFSET, 2 / z),
+      line: line,
+      arrowScale: arrowScaleFor(line)
+    };
+  }
+
   // ------------------------------------------------------- graph settings
 
   var GRAPH_STYLE = [
@@ -2149,11 +2438,11 @@
     {
       selector: 'edge',
       style: {
-        'width': 1.5,
+        'width': EDGE_WIDTH,
         'line-color': '#57606a',
         'target-arrow-color': '#57606a',
         'target-arrow-shape': 'triangle',
-        'arrow-scale': 1.2,
+        'arrow-scale': EDGE_ARROW_SCALE,
         // Every edge is given its own shape (routeStyle). Edges between two
         // different nodes are drawn unbundled; Cytoscape always draws a loop
         // as 'bezier'. This must match routeStyle, or Cytoscape does slow
@@ -2194,6 +2483,75 @@
         'control-point-step-size': 80
       }
     },
+    // The selection (Task 13): classes set by applyHighlight, never
+    // Cytoscape's own selection. The selected node has a thick double
+    // border (not only a colour), the connections touching it are thicker
+    // and drawn above the rest, and everything else is faded. The focus
+    // ring is an outline outside the node. Names stay at normal weight, as
+    // node sizes are measured that way. These rules never set routing
+    // properties (curve-style, control-point-*, loop-*, segment-*,
+    // text-margin-*), which routeStyle sets edge by edge.
+    {
+      selector: 'node.dim',
+      style: {
+        'opacity': 0.3
+      }
+    },
+    {
+      selector: 'edge.dim-edge',
+      style: {
+        'opacity': 0.2
+      }
+    },
+    {
+      selector: 'node.sel',
+      style: {
+        'border-width': SELECTED_BORDER,
+        'border-style': 'double',
+        'border-color': '#0a3069'
+      }
+    },
+    {
+      // A selected node with many loops (see WIDE_EDGE_LIMIT): the same
+      // border width as the node rule, so adding both classes at once
+      // leaves its size as it was.
+      selector: 'node.sel.sel-thin',
+      style: {
+        'border-width': 2,
+        'border-style': 'dashed'
+      }
+    },
+    {
+      // At width 3 Cytoscape draws the arrowhead the same size as at 1.5
+      // (see arrowSize), so arrow-scale stays as it is.
+      selector: 'edge.hl',
+      style: {
+        'width': HIGHLIGHT_WIDTH,
+        'line-color': '#1f2328',
+        'target-arrow-color': '#1f2328',
+        'arrow-scale': arrowScaleFor(HIGHLIGHT_WIDTH),
+        'z-index': 10
+      }
+    },
+    {
+      // Highlighted connections that keep their width (see WIDE_EDGE_LIMIT):
+      // the same width and arrow-scale as the edge rule, so adding both
+      // classes at once leaves the width as it was.
+      selector: 'edge.hl.hl-thin',
+      style: {
+        'width': EDGE_WIDTH,
+        'arrow-scale': EDGE_ARROW_SCALE
+      }
+    },
+    {
+      selector: 'node.focus-ring',
+      style: {
+        'outline-width': FOCUS_OUTLINE,
+        'outline-style': 'solid',
+        'outline-color': '#0b57d0',
+        'outline-offset': FOCUS_OFFSET
+      }
+    },
     {
       // Labels too small to read (see labelVisibility). Cytoscape draws a
       // label only when its font size on screen reaches min-zoomed-font-size,
@@ -2216,8 +2574,9 @@
 
   // Zoom, pan, dragging and selection. Wheel and pinch zoom and drag pans
   // (Cytoscape's own wheel speed: a custom wheelSensitivity makes it warn).
-  // Nodes can't be grabbed, so dragging on a node pans too; selection
-  // waits for Task 13 and dragging nodes for Task 19.
+  // Nodes can't be grabbed, so dragging on a node pans too; dragging nodes
+  // waits for Task 19. Cytoscape's own selection stays off: the page keeps
+  // the selection itself and shows it with classes (applyHighlight).
   var GRAPH_OPTIONS = {
     autounselectify: true,
     boxSelectionEnabled: false,
@@ -2351,7 +2710,25 @@
         rankGoneSentence: rankGoneSentence,
         networkOpenedSentence: networkOpenedSentence,
         NETWORK_MISSING: NETWORK_MISSING,
-        MAX_FILE_BYTES: MAX_FILE_BYTES
+        MAX_FILE_BYTES: MAX_FILE_BYTES,
+        plainText: plainText,
+        tipContent: tipContent,
+        focusAnnouncement: focusAnnouncement,
+        selectedAnnouncement: selectedAnnouncement,
+        noNodeFurther: noNodeFurther,
+        selectionNoteText: selectionNoteText,
+        panelEmptyText: panelEmptyText,
+        nearestInDirection: nearestInDirection,
+        panToShow: panToShow,
+        tipPlacement: tipPlacement,
+        focusStart: focusStart,
+        zoomWidths: zoomWidths,
+        widthZoom: widthZoom,
+        WIDE_EDGE_LIMIT: WIDE_EDGE_LIMIT,
+        arrowScaleFor: arrowScaleFor,
+        SELECTION_CLEARED: SELECTION_CLEARED,
+        SELECTION_NOTE_NARROW: SELECTION_NOTE_NARROW,
+        TIP_MORE: TIP_MORE
       };
     }
     return;
@@ -2359,8 +2736,7 @@
 
   // ---------------------------------------------------------------- page
 
-  // The one page state. Later tasks add selection, search and
-  // neighbours here.
+  // The one page state. Later tasks add search and neighbours here.
   var state = {
     history: null,
     fileName: DEFAULT_FILE_NAME,
@@ -2373,7 +2749,12 @@
     problemsScrollReset: true, // the next build of the list scrolls it to the top
     problemGroups: [], // the list as built: [{ to, buttons: [first button, ...], removes: [button] }]
     viewMoved: false, // the user has zoomed or panned since the last fit (gestures, zoom buttons or keys)
-    savedView: null // { zoom, pan } of the graph before its last redraw, kept while the view is moved
+    savedView: null, // { zoom, pan, size } of the graph before its last redraw, kept while the view is moved
+    // The selected node and the node with keyboard focus in the graph (names,
+    // or null). Cleared when a file opens and on New; dropped when the node
+    // goes; kept across edits, undo, redo, layout changes and zooming.
+    selected: null,
+    focused: null
   };
 
   var el = {
@@ -2409,7 +2790,26 @@
     layoutHierarchy: document.getElementById('layout-hierarchy'),
     layoutNetwork: document.getElementById('layout-network'),
     rankBy: document.getElementById('rank-by'),
-    rankLabel: document.getElementById('rank-label')
+    rankLabel: document.getElementById('rank-label'),
+    // Task 13: the selection, the tip and the node's details.
+    graphLive: document.getElementById('graph-live'),
+    nodeTip: document.getElementById('node-tip'),
+    nodeTipName: document.getElementById('node-tip-name'),
+    nodeTipDesc: document.getElementById('node-tip-desc'),
+    nodeTipMore: document.getElementById('node-tip-more'),
+    selectionNote: document.getElementById('selection-note'),
+    panel: document.getElementById('panel'),
+    panelHeading: document.getElementById('panel-heading'),
+    panelEmpty: document.getElementById('panel-empty'),
+    nodeDetails: document.getElementById('node-details'),
+    nodeName: document.getElementById('node-name'),
+    nodeDescription: document.getElementById('node-description'),
+    outHeading: document.getElementById('out-heading'),
+    outList: document.getElementById('out-list'),
+    outNone: document.getElementById('out-none'),
+    inHeading: document.getElementById('in-heading'),
+    inList: document.getElementById('in-list'),
+    inNone: document.getElementById('in-none')
   };
 
   var platformName = typeof navigator === 'undefined' ? '' :
@@ -2524,7 +2924,21 @@
    *     keeps a saved zoom inside);
    *   - only edges are pannable by default (syncGraph adds nodes with
    *     pannable: true); "scrollzoom", "pinchzoom" and "dragpan" are
-   *     emitted only for the user's gestures, not for a plain click.
+   *     emitted only for the user's gestures, not for a plain click;
+   *   - (Task 13) a click on a pannable node emits "tap" with the node as
+   *     target (the core for empty space), and a drag that pans emits no
+   *     "tap"; a click on the graph does not focus #graph; the outline-*
+   *     node styles exist; arrowSize copies getArrowWidth; removeStyle with
+   *     property names removes only those bypasses (the route styles stay);
+   *   - (Task 13 fixes) "tapstart" and "tapend" come for every left-button
+   *     press and release (tapend before tap); a press moved 4px or more
+   *     gets no "tap", and panning starts only on the move after that
+   *     (onPressEnd); restyling a loop, or any style change on its node,
+   *     costs time that grows with the square of the loops on that node
+   *     (recalculateRenderedStyle calls parallelEdges for each one), and
+   *     a width change costs far more (WIDE_EDGE_LIMIT); a style change
+   *     stops the cached layers being used until they are redrawn
+   *     (scheduleZoomWidths).
    */
 
   // Creates the Cytoscape instance when it is needed (so the page starts
@@ -2550,6 +2964,8 @@
     // a gesture on an empty graph has nothing to keep.
     cy.on('scrollzoom pinchzoom dragpan', function () {
       if (viewShown()) state.viewMoved = true;
+      press.moved = true;
+      cancelHoverTip();
     });
     // Cytoscape watches its box and fires "resize" when the window, the
     // message line or the changes notice changes its size, and also when
@@ -2557,8 +2973,22 @@
     // every render), so onGraphResize checks that the size really changed.
     cy.on('resize', onGraphResize);
     // Labels hide and show as the zoom crosses the readable size; this
-    // does real work only when it does (see applyLabelVisibility).
-    cy.on('zoom', applyLabelVisibility);
+    // does real work only when it does (see applyLabelVisibility). The
+    // highlight's widths follow the zoom (see applyZoomWidths).
+    cy.on('zoom', function () {
+      applyLabelVisibility();
+      scheduleZoomWidths();
+    });
+    // Task 13: selecting with a click or tap, the hover tip, and keeping
+    // a shown tip beside its node as the view moves. (Two-argument on(),
+    // with the target checked in the handler.)
+    press = { cy: cy, target: null, active: false, moved: false, tapped: false };
+    cy.on('tapstart', onPressStart);
+    cy.on('tap', onGraphTap);
+    cy.on('tapend', onPressEnd);
+    cy.on('mouseover', onNodeOver);
+    cy.on('mouseout', onNodeOut);
+    cy.on('viewport', scheduleTipPosition);
     return cy;
   }
 
@@ -2608,10 +3038,11 @@
     return !!cy && state.drawnKey !== null && !!state.drawnDoc && state.drawnDoc.nodes.length > 0;
   }
 
-  // The current zoom and pan, to put back after a redraw.
+  // The current zoom and pan, to put back after a redraw, with the size
+  // of the graph area they were for (see syncGraph).
   function captureView() {
     var pan = cy.pan();
-    return { zoom: cy.zoom(), pan: { x: pan.x, y: pan.y } };
+    return { zoom: cy.zoom(), pan: { x: pan.x, y: pan.y }, size: graphSize() };
   }
 
   // "Fit to screen" and the 0 key. Like the keys, nothing happens while a
@@ -2698,8 +3129,17 @@
     if (el.viewControls) el.viewControls.hidden = !shown;
     // The grab cursor (style.css) only when there is a graph to drag.
     setAttr(el.graph, 'data-movable', shown ? 'true' : null);
-    if (shown) applyLabelVisibility();
-    else setZoomNote('');
+    // One Tab stop, only while there are nodes to move between.
+    setAttr(el.graph, 'tabindex', shown ? '0' : null);
+    // The note keeps its place in the footer while the graph is shown, even
+    // with nothing selected, so selecting never changes the graph's size.
+    if (el.selectionNote) el.selectionNote.hidden = !shown;
+    if (shown) {
+      applyLabelVisibility();
+    } else {
+      setZoomNote('');
+      hideTip();
+    }
   }
 
   // Runs fn inside cy.batch. Cytoscape's batch does not end its batch if
@@ -2890,12 +3330,16 @@
       var v = state.savedView;
       var zoom = Math.min(cy.maxZoom(), Math.max(cy.minZoom(), v.zoom));
       var pan = { x: v.pan.x, y: v.pan.y };
-      if (zoom !== v.zoom) {
-        // The zoom was brought inside the new limits: keep the point that
-        // was in the centre of the graph area there.
-        var size = graphSize();
-        var cx = (size.w / 2 - v.pan.x) / v.zoom;
-        var cyy = (size.h / 2 - v.pan.y) / v.zoom;
+      var size = graphSize();
+      var from = v.size || size;
+      if (zoom !== v.zoom || from.w !== size.w || from.h !== size.h) {
+        // The zoom was brought inside the new limits, or the graph area
+        // has another size now (such as while the view controls are
+        // hidden after a failed drawing; when they come back,
+        // onGraphResize pans by half the change): keep the point that was
+        // in the centre of the graph area there.
+        var cx = (from.w / 2 - v.pan.x) / v.zoom;
+        var cyy = (from.h / 2 - v.pan.y) / v.zoom;
         pan = { x: size.w / 2 - cx * zoom, y: size.h / 2 - cyy * zoom };
       }
       cy.viewport({ zoom: zoom, pan: pan });
@@ -2903,6 +3347,779 @@
     state.drawnDoc = doc;
     state.drawnKey = key;
     // renderView then sets the label classes for this zoom.
+  }
+
+  // ------------------------------------------------------------ selection
+
+  /*
+   * The selected node (state.selected) is highlighted in the graph and
+   * shown in the panel; the node with keyboard focus (state.focused) has a
+   * ring while the graph has focus and the last input was a key (set on
+   * any keydown, cleared on pointerdown), as :focus-visible does.
+   */
+  var keyboardMode = false;
+  var lastPointerType = 'mouse';
+  var pointerDown = false;
+
+  function docNow() {
+    return Model.currentDoc(state.history);
+  }
+
+  function graphFocused() {
+    return document.activeElement === el.graph;
+  }
+
+  // The graph node with that name (a collection), or null. Found by id,
+  // never by a selector.
+  function nodeElement(name) {
+    if (!cy || typeof name !== 'string') return null;
+    var n = cy.getElementById(nodeId(name));
+    return n && n.length > 0 ? n : null;
+  }
+
+  function isNodeTarget(t) {
+    return !!t && t !== cy && typeof t.isNode === 'function' && t.isNode();
+  }
+
+  // Every node's name and centre (graph px), in file order.
+  function nodePoints() {
+    return cy.nodes().map(function (n) {
+      var p = n.position();
+      return { id: n.data('name'), x: p.x, y: p.y };
+    });
+  }
+
+  // The graph point at the centre of the view.
+  function viewCentre() {
+    var size = graphSize();
+    var pan = cy.pan();
+    var z = cy.zoom();
+    return { x: (size.w / 2 - pan.x) / z, y: (size.h / 2 - pan.y) / z };
+  }
+
+  // A node's box on screen, in the graph's own px.
+  function renderedBox(node) {
+    return node.renderedBoundingBox({ includeLabels: false, includeOverlays: false });
+  }
+
+  /*
+   * Pans, without animating, so the node is at least REVEAL_MARGIN px
+   * inside the view (panToShow); with onlyIfHidden, only when part of it
+   * is out of view. Panning counts as moving the view (viewMoved), except
+   * with notMoved (focus coming into the graph shows its starting node
+   * without that counting as the user moving the view).
+   */
+  var REVEAL_MARGIN = 40;
+
+  function revealNode(name, onlyIfHidden, notMoved) {
+    var node = nodeElement(name);
+    if (!node || !viewShown()) return;
+    var box = renderedBox(node);
+    var size = graphSize();
+    if (onlyIfHidden && box.x1 >= 0 && box.y1 >= 0 && box.x2 <= size.w && box.y2 <= size.h) return;
+    var d = panToShow(box, size, REVEAL_MARGIN);
+    if (!d) return;
+    if (!notMoved) state.viewMoved = true;
+    cy.panBy(d);
+  }
+
+  /*
+   * The highlight on the current instance: which node has the sel class,
+   * which has the focus ring, the selected node's connections whose width
+   * follows the highlight (wide: a collection, or null), and which have
+   * zoom-scaled widths (styled). A new instance starts with none.
+   */
+  function noHighlight() {
+    return { cy: cy, selected: null, ring: null, wide: null, thinNode: false, styled: null, widthsKey: null, manyLoops: null };
+  }
+
+  var highlight = { cy: null, selected: null, ring: null, wide: null, thinNode: false, styled: null, widthsKey: null, manyLoops: null };
+
+  /*
+   * The nodes with more than WIDE_EDGE_LIMIT loops, and those loops, on
+   * this instance (worked out once). Any class change on such a node or
+   * one of its loops makes Cytoscape redo all its loops (about 1 s for
+   * 3,000), so they are never faded: only selecting the node itself
+   * changes their classes.
+   */
+  function manyLoops() {
+    if (highlight.manyLoops) return highlight.manyLoops;
+    var counts = new Map();
+    cy.edges().forEach(function (e) {
+      var s = e.data('source');
+      if (s === e.data('target')) counts.set(s, (counts.get(s) || 0) + 1);
+    });
+    var nodes = cy.nodes().filter(function (node) { return (counts.get(node.id()) || 0) > WIDE_EDGE_LIMIT; });
+    var loops = cy.edges().filter(function (e) {
+      var s = e.data('source');
+      return s === e.data('target') && (counts.get(s) || 0) > WIDE_EDGE_LIMIT;
+    });
+    highlight.manyLoops = { nodes: nodes, loops: loops };
+    return highlight.manyLoops;
+  }
+
+  /*
+   * Shows the selection and the focus ring in the graph with classes (see
+   * GRAPH_STYLE): sel on the selected node, hl on the connections touching
+   * it (loops too), with hl-thin on those whose width stays (loops, and
+   * all of them past WIDE_EDGE_LIMIT), sel-thin too on a selected node
+   * with more loops than that, dim on every other node and
+   * dim-edge on every other connection (also those between two
+   * neighbours), except nodes with more loops than that and their loops
+   * (see manyLoops); focus-ring on the focused node while the graph has
+   * keyboard focus. Does nothing when neither has changed on this
+   * instance; class changes are made in one batch, on only the elements
+   * whose classes change.
+   */
+  /*
+   * addClasses / removeClasses(elements, names) -> add or remove the
+   * space-separated classes on only the elements that lack one of them /
+   * have one of them. Cytoscape restyles every element it is given, even
+   * one whose classes stay the same, and restyling one of a node's loops
+   * redoes all of them (see WIDE_EDGE_LIMIT).
+   */
+  function addClasses(elements, names) {
+    var list = names.split(' ');
+    var change = elements.filter(function (e) {
+      return list.some(function (k) { return !e.hasClass(k); });
+    });
+    if (change.length > 0) change.addClass(names);
+  }
+
+  function removeClasses(elements, names) {
+    var list = names.split(' ');
+    var change = elements.filter(function (e) {
+      return list.some(function (k) { return e.hasClass(k); });
+    });
+    if (change.length > 0) change.removeClass(names);
+  }
+
+  function applyHighlight() {
+    if (!viewShown()) return;
+    if (highlight.cy !== cy) highlight = noHighlight();
+    var selected = nodeElement(state.selected) ? state.selected : null;
+    var ring = (graphFocused() && keyboardMode && nodeElement(state.focused)) ? state.focused : null;
+    if (selected === highlight.selected && ring === highlight.ring) return;
+    var was = { selected: highlight.selected, ring: highlight.ring };
+    var wide = highlight.wide;
+    var thinNode = highlight.thinNode;
+    inBatch(function () {
+      if (selected !== was.selected) {
+        var node = nodeElement(selected);
+        if (!node) {
+          removeClasses(cy.elements(), 'sel sel-thin hl hl-thin dim dim-edge');
+          wide = null;
+          thinNode = false;
+        } else {
+          var keep = node.closedNeighborhood().nodes();
+          var touching = node.connectedEdges();
+          wide = touching.filter(function (e) { return e.data('source') !== e.data('target'); });
+          var loops = touching.difference(wide);
+          var thin = wide.length > WIDE_EDGE_LIMIT ? touching : loops;
+          if (wide.length > WIDE_EDGE_LIMIT) wide = null;
+          thinNode = loops.length > WIDE_EDGE_LIMIT;
+          var old = nodeElement(was.selected);
+          if (old) removeClasses(old, 'sel sel-thin');
+          var unfaded = manyLoops();
+          addClasses(cy.nodes().difference(keep).difference(unfaded.nodes), 'dim');
+          removeClasses(keep, 'dim');
+          addClasses(node, thinNode ? 'sel sel-thin' : 'sel');
+          var others = cy.edges().difference(touching);
+          removeClasses(others, 'hl hl-thin');
+          addClasses(others.difference(unfaded.loops), 'dim-edge');
+          // Both classes at once on the thin ones, so their width never
+          // changes on the way.
+          removeClasses(thin, 'dim-edge');
+          addClasses(thin, 'hl hl-thin');
+          var rest = touching.difference(thin);
+          removeClasses(rest, 'dim-edge hl-thin');
+          addClasses(rest, 'hl');
+        }
+      }
+      if (ring !== was.ring) {
+        var before = nodeElement(was.ring);
+        if (before) removeClasses(before, 'focus-ring');
+        var now = nodeElement(ring);
+        if (now) addClasses(now, 'focus-ring');
+      }
+    });
+    highlight.selected = selected;
+    highlight.ring = ring;
+    highlight.wide = wide;
+    highlight.thinNode = thinNode;
+    applyZoomWidths();
+  }
+
+  /*
+   * Keeps the highlight visible when zoomed out: on only the selected
+   * node (unless it is sel-thin), its connections whose width follows the
+   * highlight (wide) and the
+   * focused node, sets the widths that zoomWidths gives for widthZoom of
+   * the zoom, as bypasses (removed again, by name, so the edges' route
+   * styles stay), when they are wider than the class rules' own. Does
+   * nothing when nothing would change, so while zooming the widths change
+   * only when the zoom crosses a step of widthZoom.
+   */
+  function applyZoomWidths() {
+    if (!cy || highlight.cy !== cy) return;
+    var w = zoomWidths(widthZoom(cy.zoom()));
+    var wantSel = (w.border > SELECTED_BORDER || w.line > HIGHLIGHT_WIDTH) ? highlight.selected : null;
+    var wantBorder = wantSel !== null && !highlight.thinNode;
+    var wantRing = w.outline > FOCUS_OUTLINE ? highlight.ring : null;
+    var wantEdges = wantSel === null ? null : highlight.wide;
+    var key = JSON.stringify([wantSel, wantBorder, wantRing, wantSel === null ? 0 : w.border, wantSel === null ? 0 : w.line,
+      wantRing === null ? 0 : w.outline]);
+    if (key === highlight.widthsKey) return;
+    var styled = highlight.styled || { sel: null, border: false, ring: null, edges: null };
+    inBatch(function () {
+      var oldSel = styled.border ? nodeElement(styled.sel) : null;
+      if (oldSel) oldSel.removeStyle('border-width');
+      if (styled.edges) styled.edges.removeStyle('width arrow-scale');
+      var oldRing = nodeElement(styled.ring);
+      if (oldRing) oldRing.removeStyle('outline-width outline-offset');
+      var sel = nodeElement(wantSel);
+      if (sel && wantBorder) sel.style('border-width', w.border);
+      if (sel && wantEdges && wantEdges.length > 0) wantEdges.style({ 'width': w.line, 'arrow-scale': w.arrowScale });
+      var ring = nodeElement(wantRing);
+      if (ring) ring.style({ 'outline-width': w.outline, 'outline-offset': w.offset });
+    });
+    highlight.styled = { sel: wantSel, border: wantBorder, ring: wantRing, edges: wantSel === null ? null : wantEdges };
+    highlight.widthsKey = key;
+  }
+
+  /*
+   * On zoom, the widths follow once the zoom has rested for
+   * ZOOM_WIDTHS_DELAY_MS. Any style change makes Cytoscape stop drawing
+   * from its cached layers until it has redrawn them, so changing widths
+   * while the zoom is still moving would make every frame slow.
+   */
+  var ZOOM_WIDTHS_DELAY_MS = 150;
+  var widthsTimer = null;
+
+  function scheduleZoomWidths() {
+    if (!cy || highlight.cy !== cy) return;
+    var styled = highlight.styled || {};
+    if (highlight.selected === null && highlight.ring === null && !styled.sel && !styled.ring) return;
+    if (widthsTimer !== null) clearTimeout(widthsTimer);
+    widthsTimer = setTimeout(function () {
+      widthsTimer = null;
+      applyZoomWidths();
+    }, ZOOM_WIDTHS_DELAY_MS);
+  }
+
+  // Says text in #graph-live (a polite live region). The same text twice
+  // in a row gets a no-break space, so it is read again.
+  function announce(text) {
+    if (!el.graphLive || !text) return;
+    el.graphLive.textContent = el.graphLive.textContent === text ? text + '\u00A0' : text;
+  }
+
+  // The graph's accessible name, with the selected node (set only when it
+  // changes: an attribute change on #graph makes Cytoscape check its size).
+  function renderGraphLabel(doc) {
+    setAttr(el.graph, 'aria-label', graphLabel(state.fileName, doc, state.layout, state.rankLabel, state.selected));
+  }
+
+  // "Selected: Dog" under the graph; on narrow screens (style.css) it adds
+  // that the details are below.
+  var selectionNoteShown = null;
+
+  function renderSelectionNote() {
+    if (!el.selectionNote) return;
+    var text = state.selected === null ? '' : selectionNoteText(state.selected);
+    if (text === selectionNoteShown) return;
+    selectionNoteShown = text;
+    while (el.selectionNote.firstChild) el.selectionNote.removeChild(el.selectionNote.firstChild);
+    if (text === '') return;
+    el.selectionNote.appendChild(document.createTextNode(text));
+    var where = document.createElement('span');
+    where.className = 'narrow-only';
+    where.textContent = SELECTION_NOTE_NARROW;
+    el.selectionNote.appendChild(where);
+  }
+
+  // Everything that shows the selection, after it changes. fromGraph:
+  // the change came from the graph (a tap or a key there), so if focus has
+  // to move in the panel, the page does not scroll to it.
+  function renderSelection(fromGraph) {
+    var doc = docNow();
+    renderGraphLabel(doc);
+    renderSelectionNote();
+    renderPanel(doc, fromGraph);
+    applyHighlight();
+  }
+
+  function selectNode(name, fromGraph) {
+    state.selected = name;
+    state.focused = name;
+    renderSelection(fromGraph);
+  }
+
+  function clearSelection(fromGraph) {
+    state.selected = null;
+    renderSelection(fromGraph);
+    announce(SELECTION_CLEARED);
+  }
+
+  /*
+   * Every press on the graph either pans or acts as a tap. Cytoscape
+   * stops counting a press as a tap once the pointer has moved
+   * desktopTapThreshold (4px; touchTapThreshold, 8px, for touch), but it
+   * only starts panning on the next move after that, so a press released
+   * just past the threshold would do neither. So a press (tapstart to
+   * tapend) that did not move the view and got no "tap" (which Cytoscape
+   * emits straight after tapend) is treated as a tap on what it started
+   * on, once Cytoscape has finished with the release.
+   */
+  var press = { cy: null, target: null, active: false, moved: false, tapped: false };
+
+  function onPressStart(evt) {
+    press = { cy: cy, target: evt ? evt.target : null, active: true, moved: false, tapped: false };
+  }
+
+  function onPressEnd() {
+    var p = press;
+    if (!p.active) return;
+    p.active = false;
+    Promise.resolve().then(function () {
+      if (p.tapped || p.moved || p.cy !== cy || !p.target) return;
+      tapOn(p.target);
+    });
+  }
+
+  // A click or tap: on a node selects it, on empty space clears the
+  // selection, on a connection does nothing. Never moves the view (a drag
+  // pans and is not a tap).
+  function onGraphTap(evt) {
+    press.tapped = true;
+    tapOn(evt && evt.target);
+  }
+
+  function tapOn(t) {
+    if (busyNow || !viewShown()) return;
+    if (t === cy) {
+      if (state.selected !== null) {
+        state.selected = null;
+        renderSelection(true);
+      }
+      return;
+    }
+    if (!isNodeTarget(t)) return;
+    selectNode(t.data('name'), true);
+  }
+
+  // ------------------------------------------------------------------ tip
+
+  /*
+   * The tip (#node-tip) shows a node's name and description beside it: for
+   * the mouse 400 ms after it rests on a node (at once when it moves
+   * straight from one node to another), for keyboard focus at once, never
+   * for touch (a tap selects). It is placed from the node's box on screen
+   * (tipPlacement) and follows the node as the view moves, once per
+   * animation frame. Nothing is set on #graph, whose attribute changes make
+   * Cytoscape check its size.
+   */
+  var TIP_DELAY_MS = 400;
+  var TIP_QUICK_MS = 500; // after a hover tip hides, the next comes at once within this time
+  var TIP_GAP = 8;
+  var tip = { name: null, source: null, timer: null, frame: null, hiddenAt: -Infinity, size: null };
+
+  function clock() {
+    return Date.now();
+  }
+
+  function showTip(name, source) {
+    if (!el.nodeTip) return;
+    var details = Model.nodeDetails(docNow(), name);
+    if (!details || !nodeElement(name)) {
+      hideTip();
+      return;
+    }
+    var c = tipContent(details.name, details.description);
+    if (tip.timer !== null) clearTimeout(tip.timer);
+    tip.timer = null;
+    el.nodeTipName.textContent = c.name;
+    el.nodeTipDesc.textContent = c.description;
+    el.nodeTipDesc.className = c.empty ? 'is-empty' : '';
+    if (el.nodeTipMore) el.nodeTipMore.hidden = !c.cut;
+    tip.name = name;
+    tip.source = source;
+    // Measured at the left edge, where nothing narrows it.
+    el.nodeTip.style.left = '0px';
+    el.nodeTip.style.top = '0px';
+    el.nodeTip.style.visibility = 'hidden';
+    el.nodeTip.hidden = false;
+    tip.size = { w: el.nodeTip.offsetWidth || 0, h: el.nodeTip.offsetHeight || 0 };
+    positionTip();
+  }
+
+  function hideTip() {
+    if (tip.timer !== null) clearTimeout(tip.timer);
+    tip.timer = null;
+    if (tip.source === 'hover') tip.hiddenAt = clock();
+    tip.name = null;
+    tip.source = null;
+    if (el.nodeTip && !el.nodeTip.hidden) el.nodeTip.hidden = true;
+  }
+
+  // The mouse's tip goes, and one still waiting to show never does (after
+  // a redraw or a gesture that moves the view); a tip for keyboard focus
+  // stays and follows its node.
+  function cancelHoverTip() {
+    if (tip.timer !== null) clearTimeout(tip.timer);
+    tip.timer = null;
+    if (tip.source !== 'focus') hideTip();
+  }
+
+  // Puts the tip beside its node; hidden (but kept) while the node is out
+  // of view, and gone with the node.
+  function positionTip() {
+    if (!el.nodeTip || tip.name === null) return;
+    var node = viewShown() ? nodeElement(tip.name) : null;
+    if (!node) {
+      hideTip();
+      return;
+    }
+    var box = renderedBox(node);
+    var size = graphSize();
+    var out = box.x2 < 0 || box.y2 < 0 || box.x1 > size.w || box.y1 > size.h;
+    if (out) {
+      el.nodeTip.style.visibility = 'hidden';
+      return;
+    }
+    var p = tipPlacement(box, tip.size || { w: 0, h: 0 }, size, TIP_GAP);
+    el.nodeTip.style.left = Math.round(p.left + (el.graph.offsetLeft || 0)) + 'px';
+    el.nodeTip.style.top = Math.round(p.top + (el.graph.offsetTop || 0)) + 'px';
+    el.nodeTip.style.visibility = '';
+  }
+
+  function scheduleTipPosition() {
+    if (tip.name === null || tip.frame !== null) return;
+    tip.frame = requestAnimationFrame(function () {
+      tip.frame = null;
+      positionTip();
+    });
+  }
+
+  // The mouse over a node: a pointer cursor (on #graph-area, see style.css)
+  // and, after a rest, the tip. Not for touch, nor while a button is down
+  // (dragging pans).
+  function onNodeOver(evt) {
+    var t = evt && evt.target;
+    if (!isNodeTarget(t) || !viewShown()) return;
+    setAttr(el.graphArea, 'data-over-node', 'true');
+    if (lastPointerType === 'touch' || pointerDown) return;
+    var name = t.data('name');
+    if (tip.timer !== null) clearTimeout(tip.timer);
+    tip.timer = null;
+    if (tip.source === 'hover' || clock() - tip.hiddenAt < TIP_QUICK_MS) {
+      showTip(name, 'hover');
+      return;
+    }
+    tip.timer = setTimeout(function () {
+      tip.timer = null;
+      if (viewShown() && !pointerDown) showTip(name, 'hover');
+    }, TIP_DELAY_MS);
+  }
+
+  function onNodeOut(evt) {
+    if (!isNodeTarget(evt && evt.target)) return;
+    setAttr(el.graphArea, 'data-over-node', null);
+    if (tip.timer !== null) clearTimeout(tip.timer);
+    tip.timer = null;
+    if (tip.source === 'hover') hideTip();
+  }
+
+  function onPointerDown(e) {
+    pointerDown = true;
+    if (e && typeof e.pointerType === 'string' && e.pointerType !== '') lastPointerType = e.pointerType;
+    // A press may start a drag (which pans): no tip waits for it.
+    if (tip.timer !== null) clearTimeout(tip.timer);
+    tip.timer = null;
+    if (tip.source === 'focus' || lastPointerType === 'touch') hideTip();
+    if (keyboardMode) {
+      keyboardMode = false;
+      applyHighlight();
+    }
+  }
+
+  function onPointerUp() {
+    pointerDown = false;
+  }
+
+  function onPointerMove(e) {
+    if (e && typeof e.pointerType === 'string' && e.pointerType !== '') lastPointerType = e.pointerType;
+  }
+
+  // ------------------------------------------------------ keyboard focus
+
+  // Shows keyboard focus on state.focused: pans it into view, rings it,
+  // shows its tip and says what it is. entering: focus has just come into
+  // the graph, so the pan does not count as moving the view.
+  function showFocus(entering) {
+    if (state.focused === null || !nodeElement(state.focused)) return;
+    revealNode(state.focused, false, entering);
+    applyHighlight();
+    showTip(state.focused, 'focus');
+    announce(focusAnnouncement(Model.nodeDetails(docNow(), state.focused), state.selected));
+  }
+
+  // The graph gets focus: the selected node, else the node focused last,
+  // else the one nearest the centre of the view (focusStart). Shown only
+  // for the keyboard; a click focuses quietly (the tap selects).
+  function onGraphFocus() {
+    if (busyNow || !viewShown()) return;
+    state.focused = focusStart(nodePoints(), viewCentre(), state.selected, state.focused);
+    if (keyboardMode) showFocus(true);
+  }
+
+  function onGraphBlur() {
+    if (tip.source === 'focus') hideTip();
+    applyHighlight();
+  }
+
+  var ARROW_DIRECTIONS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+
+  function moveFocus(direction) {
+    var points = nodePoints();
+    var from = state.focused;
+    if (from === null || !nodeElement(from)) {
+      state.focused = focusStart(points, viewCentre(), state.selected, null);
+      showFocus();
+      return;
+    }
+    var next = nearestInDirection(points, from, direction);
+    if (next === null) {
+      applyHighlight();
+      announce(noNodeFurther(direction));
+      return;
+    }
+    state.focused = next;
+    showFocus();
+  }
+
+  function selectFocused() {
+    var name = state.focused;
+    if (name === null || !nodeElement(name)) return;
+    selectNode(name, true);
+    announce(selectedAnnouncement(name));
+  }
+
+  /*
+   * Keys pressed while the graph itself has focus. Returns true when the
+   * key was used (and its default prevented). Arrow keys move keyboard
+   * focus to the nearest node that way (nearestInDirection), panning just
+   * enough to keep it in view; Enter or Space selects it; Escape hides the
+   * tip and clears the selection. Nothing while a file
+   * is opening, without nodes, or with Ctrl, Cmd or Alt held.
+   */
+  function onGraphKey(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.keyCode === 229) return false;
+    if (busyNow || !viewShown()) return false;
+    var direction = Object.prototype.hasOwnProperty.call(ARROW_DIRECTIONS, e.key) ? ARROW_DIRECTIONS[e.key] : null;
+    if (direction) {
+      e.preventDefault();
+      moveFocus(direction);
+      return true;
+    }
+    if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+      e.preventDefault(); // Space would scroll the page
+      if (!e.repeat) selectFocused();
+      return true;
+    }
+    if (e.key === 'Escape') {
+      if (tip.name === null && tip.timer === null && state.selected === null) return false;
+      e.preventDefault();
+      hideTip();
+      if (state.selected !== null) clearSelection(true);
+      return true;
+    }
+    return false;
+  }
+
+  // Escape away from the graph clears the selection when focus is on the
+  // page itself or in the panel (not in a text field, which keeps Escape).
+  function escapeClearsSelection(target) {
+    if (!target || target === document.body) return true;
+    return !!el.panel && typeof el.panel.contains === 'function' && el.panel.contains(target) && !isTextEntry(target, true);
+  }
+
+  // ---------------------------------------------------------------- panel
+
+  /*
+   * The selected node's details in the panel (above the problems list):
+   * its name and description in full, its connections and the connections
+   * to it, in file order. The other node of a connection is a button that
+   * selects it; a loop says "(this node)" and a missing target "(missing
+   * node)", with no button. Rebuilt only when the doc or the selection
+   * changes. Focus moves only when the element it was on is gone: after
+   * a rebuild for the same node, to the same row's new button if there is
+   * one, else to the name; when the selection is cleared with focus in the
+   * details, to the panel's heading (without scrolling the page when the
+   * change came from the graph). (Absent from the older tests' stand-in pages, hence the
+   * check.)
+   */
+  var panelShown = { built: false, doc: null, selected: null };
+  var panelLinkKeys = new Map(); // node-link button -> its row's key
+
+  function clearChildren(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  // A list item for one connection; returns the inline span its parts go
+  // in (so the row reads, and copies, as one line of text).
+  function connRow() {
+    var li = document.createElement('li');
+    var row = document.createElement('span');
+    row.className = 'conn-row';
+    li.appendChild(row);
+    return row;
+  }
+
+  function connLabelSpan(label) {
+    var span = document.createElement('span');
+    span.className = label === '' ? 'conn-label conn-no-label' : 'conn-label';
+    span.textContent = label === '' ? '(no label)' : displayText(label);
+    return span;
+  }
+
+  function connArrow() {
+    var span = document.createElement('span');
+    span.setAttribute('aria-hidden', 'true');
+    span.textContent = '->';
+    return span;
+  }
+
+  // A name with no button: "Person (this node)", "Cat (missing node)".
+  function appendConnName(li, name, note) {
+    var bdi = document.createElement('bdi');
+    bdi.textContent = displayText(name);
+    li.appendChild(bdi);
+    li.appendChild(document.createTextNode(note));
+  }
+
+  function nodeLinkButton(name, key, byKey) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'node-link';
+    b.setAttribute('aria-label', 'Select ' + displayText(name));
+    var bdi = document.createElement('bdi');
+    bdi.textContent = displayText(name);
+    b.appendChild(bdi);
+    b.addEventListener('click', function () { onNodeLink(name); });
+    panelLinkKeys.set(b, key);
+    byKey.set(key, b);
+    return b;
+  }
+
+  // "Connections from <bdi>Dog</bdi>", the name cut at 40.
+  function setConnHeading(h, words, name) {
+    clearChildren(h);
+    h.appendChild(document.createTextNode(words + ' '));
+    var bdi = document.createElement('bdi');
+    bdi.textContent = shortText(name, HEADING_NAME_MAX);
+    h.appendChild(bdi);
+  }
+
+  // Moves focus; quietly (without scrolling the page) when asked.
+  function focusElement(node, quiet) {
+    if (quiet) node.focus({ preventScroll: true });
+    else node.focus();
+  }
+
+  function renderPanel(doc, quiet) {
+    if (!el.nodeDetails) return;
+    if (panelShown.built && doc === panelShown.doc && state.selected === panelShown.selected) return;
+    var sameNode = panelShown.built && state.selected !== null && state.selected === panelShown.selected;
+    panelShown = { built: true, doc: doc, selected: state.selected };
+    var active = document.activeElement;
+    var inside = !!active && active !== document.body && el.nodeDetails.contains(active);
+    var focusedKey = panelLinkKeys.get(active);
+    panelLinkKeys = new Map();
+    el.panelEmpty.textContent = panelEmptyText(doc.nodes.length > 0);
+    clearChildren(el.outList);
+    clearChildren(el.inList);
+    var details = state.selected === null ? null : Model.nodeDetails(doc, state.selected);
+    if (!details) {
+      el.nodeDetails.hidden = true;
+      el.panelEmpty.hidden = false;
+      if (inside && el.panelHeading) focusElement(el.panelHeading, quiet);
+      return;
+    }
+    el.nodeName.textContent = plainText(details.name);
+    var noDescription = isBlank(details.description);
+    el.nodeDescription.textContent = noDescription ? NO_DESCRIPTION : plainText(details.description);
+    el.nodeDescription.className = noDescription ? 'is-empty' : '';
+    setConnHeading(el.outHeading, 'Connections from', details.name);
+    setConnHeading(el.inHeading, 'Connections to', details.name);
+    var byKey = new Map();
+    var out = document.createDocumentFragment();
+    details.from.forEach(function (c) {
+      var li = connRow();
+      li.appendChild(connLabelSpan(c.label));
+      li.appendChild(document.createTextNode(' '));
+      li.appendChild(connArrow());
+      li.appendChild(document.createTextNode(' '));
+      if (c.to === details.name) appendConnName(li, c.to, ' (this node)');
+      else if (c.missing) appendConnName(li, c.to, ' (missing node)');
+      else li.appendChild(nodeLinkButton(c.to, 'o' + JSON.stringify([c.to, c.label]), byKey));
+      out.appendChild(li.parentNode);
+    });
+    el.outList.appendChild(out);
+    el.outNone.hidden = details.from.length > 0;
+    var into = document.createDocumentFragment();
+    details.to.forEach(function (c) {
+      var li = connRow();
+      if (c.from === details.name) appendConnName(li, c.from, ' (this node)');
+      else li.appendChild(nodeLinkButton(c.from, 'i' + JSON.stringify([c.from, c.label]), byKey));
+      li.appendChild(document.createTextNode(' '));
+      li.appendChild(connLabelSpan(c.label));
+      into.appendChild(li.parentNode);
+    });
+    el.inList.appendChild(into);
+    el.inNone.hidden = details.to.length > 0;
+    el.panelEmpty.hidden = true;
+    el.nodeDetails.hidden = false;
+    // Focus moves only when the element it was on has gone.
+    if (!inside || el.nodeDetails.contains(active)) return;
+    if (sameNode && focusedKey !== undefined && byKey.has(focusedKey)) focusElement(byKey.get(focusedKey), quiet);
+    else focusElement(el.nodeName, quiet);
+  }
+
+  /*
+   * Where focus is in the details, to put it back after a change that
+   * failed (panelFocusNow before render(), restorePanelFocus after the
+   * previous state has been redrawn): render() may have moved it to the
+   * heading, or off a row that comes back. null when focus is not in the
+   * details.
+   */
+  function panelFocusNow() {
+    var active = document.activeElement;
+    if (!el.nodeDetails || !active || active === document.body || !el.nodeDetails.contains(active)) return null;
+    return { element: active, key: panelLinkKeys.get(active) };
+  }
+
+  function restorePanelFocus(saved) {
+    if (!saved || el.nodeDetails.hidden) return;
+    var target = null;
+    if (saved.key !== undefined) {
+      panelLinkKeys.forEach(function (key, button) {
+        if (key === saved.key && target === null) target = button;
+      });
+    } else if (el.nodeDetails.contains(saved.element)) {
+      target = saved.element;
+    }
+    if (target === null) target = el.nodeName;
+    if (document.activeElement !== target) focusElement(target, true);
+  }
+
+  // A node's name in the connection lists: selects that node, pans only if
+  // it is out of view, and moves focus to the details' name.
+  function onNodeLink(name) {
+    if (Model.findNodeIndex(docNow(), name) === -1) return;
+    selectNode(name);
+    revealNode(name, true);
+    el.nodeName.focus();
   }
 
   // ------------------------------------------------------- changes notice
@@ -3139,15 +4356,22 @@
     var previous = state.history;
     var ranked = state.layout === LAYOUT_HIERARCHY && rankCount(Model.currentDoc(previous), state.rankLabel) > 0;
     var focusedKey = problemButtonKeys.get(document.activeElement);
+    var panelFocus = panelFocusNow();
+    var selected = state.selected;
+    var focused = state.focused;
     state.history = history;
     try {
       render();
     } catch (e) {
       state.history = previous;
+      // render() lets go of a node the new history lacks.
+      state.selected = selected;
+      state.focused = focused;
       var redrawn = redrawRestored();
       problemButtonKeys.forEach(function (key, button) {
         if (key === focusedKey) button.focus();
       });
+      restorePanelFocus(panelFocus);
       showMessage(changeFailedMessage(!redrawn), { error: true });
       return null;
     }
@@ -3238,6 +4462,9 @@
     state.viewMoved = false; // and starts fitted
     state.savedView = null;
     state.problemsScrollReset = true;
+    state.selected = null; // a new file starts with nothing selected
+    state.focused = null;
+    hideTip();
     resetFileNameBox();
     render();
     return noNetwork;
@@ -3338,9 +4565,10 @@
     }
     var before = {
       history: state.history, fileName: state.fileName, rankLabel: state.rankLabel,
-      layout: state.layout, viewMoved: state.viewMoved,
+      layout: state.layout, viewMoved: state.viewMoved, selected: state.selected, focused: state.focused,
       savedView: (cy && state.drawnKey !== null) ? captureView() : state.savedView
     };
+    var panelFocus = panelFocusNow();
     var noNetwork;
     try {
       noNetwork = openDoc(r.doc, name, r.changed);
@@ -3353,7 +4581,11 @@
       state.layout = before.layout;
       state.viewMoved = before.viewMoved;
       state.savedView = before.savedView;
-      showMessage(drawFailedMessage(name, !redrawRestored()), { error: true });
+      state.selected = before.selected;
+      state.focused = before.focused;
+      var redrawn = redrawRestored();
+      restorePanelFocus(panelFocus);
+      showMessage(drawFailedMessage(name, !redrawn), { error: true });
       return;
     }
     // The graph refits itself when the notice changes its height.
@@ -3496,7 +4728,7 @@
       state.fileName = r.name;
       writtenName = r.name;
       renderFileName();
-      el.graph.setAttribute('aria-label', graphLabel(state.fileName, Model.currentDoc(state.history)));
+      renderGraphLabel(Model.currentDoc(state.history));
     }
     if (r.added) showMessage(jsonAddedMessage(r.name));
     else if (fileNameErrorShown) clearMessage();
@@ -3609,8 +4841,16 @@
    * is opening; in the file name box (and any text field) they are left to
    * the box's own text undo (see isTextEntry). The keys + (or =), - and 0
    * zoom in, zoom out and fit the graph (see zoomKey); a held key repeats.
+   * With the graph focused, the arrow keys, Enter, Space and Escape move
+   * between and select nodes (onGraphKey); Escape also clears the
+   * selection from the page or the panel (escapeClearsSelection).
    */
   function onKeyDown(e) {
+    // Any key shows the focus ring again (see applyHighlight).
+    if (!keyboardMode) {
+      keyboardMode = true;
+      applyHighlight();
+    }
     if (isSaveShortcut(e)) {
       e.preventDefault();
       if (e.repeat) return;
@@ -3633,6 +4873,13 @@
       e.preventDefault();
       if (zoomKind === 'fit') onFit();
       else zoomView(zoomKind);
+      return;
+    }
+    if (e.target === el.graph && onGraphKey(e)) return;
+    if (e.key === 'Escape' && state.selected !== null && !busyNow && !e.isComposing && e.keyCode !== 229 &&
+        !e.ctrlKey && !e.metaKey && !e.altKey && escapeClearsSelection(e.target)) {
+      e.preventDefault();
+      clearSelection();
       return;
     }
     if (e.target !== el.fileName || e.isComposing || e.keyCode === 229) return;
@@ -3745,7 +4992,7 @@
   function renderStatus(doc, missingCount) {
     el.statusLine.textContent = statusLineText(doc, missingCount);
     el.graphEmpty.hidden = doc.nodes.length > 0;
-    el.graph.setAttribute('aria-label', graphLabel(state.fileName, doc, state.layout, state.rankLabel));
+    renderGraphLabel(doc);
     if (el.downloadNote) {
       if (missingCount > 0) {
         el.downloadNote.textContent = downloadNote(missingCount);
@@ -3794,20 +5041,32 @@
     if (el.rankLabel.selectedIndex !== at) el.rankLabel.selectedIndex = at;
   }
 
-  // Redraws the page from state. Later tasks add renderToolbar and
-  // renderPanel.
+  // Redraws the page from state. Later tasks add renderToolbar.
   function render() {
     var doc = Model.currentDoc(state.history);
     var missing = Model.findMissingTargets(doc);
+    // A selected or focused node that is gone (such as after undo) is let go.
+    if (state.selected !== null && Model.findNodeIndex(doc, state.selected) === -1) state.selected = null;
+    if (state.focused !== null && Model.findNodeIndex(doc, state.focused) === -1) state.focused = null;
     renderFileName();
     renderStatus(doc, missing.length);
     renderLayoutControls(doc);
-    // The list first, so it matches the doc even if drawing the graph fails.
+    renderSelectionNote();
+    // The panel first, so it matches the doc even if drawing the graph fails.
+    renderPanel(doc);
     renderProblems(doc, missing);
+    var drawnBefore = cy;
     try {
       syncGraph(doc);
     } finally {
       renderView();
+      // A new instance has no highlight yet, and the tip follows its node.
+      applyHighlight();
+      if (cy !== drawnBefore) {
+        setAttr(el.graphArea, 'data-over-node', null);
+        cancelHoverTip();
+      }
+      positionTip();
     }
   }
 
@@ -3832,6 +5091,13 @@
   document.addEventListener('drop', onDrop);
   // The one keydown listener for every shortcut.
   document.addEventListener('keydown', onKeyDown);
+  // Keyboard focus on the graph's nodes, and which input was used last.
+  el.graph.addEventListener('focus', onGraphFocus);
+  el.graph.addEventListener('blur', onGraphBlur);
+  document.addEventListener('pointerdown', onPointerDown, true);
+  document.addEventListener('pointermove', onPointerMove, true);
+  document.addEventListener('pointerup', onPointerUp, true);
+  document.addEventListener('pointercancel', onPointerUp, true);
 
   el.btnDownload.title = downloadTitle(platformName);
 

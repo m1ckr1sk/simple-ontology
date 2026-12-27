@@ -398,8 +398,10 @@ test('T8: Upload button, file input, notice and overlay markup', () => {
   assert.match(overlay, /\bhidden\b/);
   assert.match(HTML, />Drop the \.json file to open it</);
   assert.match(HTML, />The file is read on this computer and is not sent anywhere\.</);
-  // The graph is an image with a name, and not focusable.
-  assert.match(HTML, /<div id="graph" role="img" aria-label="Graph of ontology\.json: no nodes yet\."><\/div>/);
+  // The graph has a name and no Tab stop in the HTML. (Updated in Task 13:
+  // role="application" instead of "img"; app.js makes it a Tab stop while
+  // it has nodes.)
+  assert.match(HTML, /<div id="graph" role="application" aria-roledescription="graph" aria-label="Graph of ontology\.json: no nodes yet\." aria-describedby="graph-keys"><\/div>/);
 });
 
 test('T8: app.js never uses names in Cytoscape selectors or builds HTML', () => {
@@ -630,7 +632,9 @@ test('T8 page: start-up draws nothing and creates no graph', async () => {
   assert.strictEqual(p.log.cy, undefined, 'graph is created lazily');
   assert.strictEqual(p.view().graphLabel, 'Graph of ontology.json: no nodes yet.');
   assert.strictEqual(p.timers().length, 0);
-  assert.deepStrictEqual(Object.keys(p.docListeners).sort(), ['dragenter', 'dragleave', 'dragover', 'drop', 'keydown']);
+  // Task 13 adds the pointer listeners (which input was used last).
+  assert.deepStrictEqual(Object.keys(p.docListeners).sort(), ['dragenter', 'dragleave', 'dragover', 'drop', 'keydown',
+    'pointercancel', 'pointerdown', 'pointermove', 'pointerup']);
 });
 
 test('T8 page: Upload opens the picker; choosing animals.json opens and draws it', async () => {

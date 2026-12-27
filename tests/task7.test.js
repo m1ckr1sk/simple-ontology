@@ -121,10 +121,13 @@ function tagWithId(id) {
   return m[0];
 }
 
-test('T7: the message line is the only live region', () => {
+// Updated in Task 13: #graph-live, a second (polite) live region, says
+// what keyboard focus and selection in the graph do.
+test('T7: the message line is the only status region; #graph-live the only other live region', () => {
   assert.match(tagWithId('messages'), /\brole="status"/);
   assert.doesNotMatch(tagWithId('status-line'), /aria-live|role=/);
-  assert.strictEqual([...HTML.matchAll(/\baria-live=/gi)].length, 1);
+  assert.strictEqual([...HTML.matchAll(/\baria-live=/gi)].length, 2);
+  assert.match(tagWithId('graph-live'), /\baria-live="polite"/);
   assert.strictEqual([...HTML.matchAll(/\brole="status"/gi)].length, 1);
 });
 

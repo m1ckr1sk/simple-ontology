@@ -766,11 +766,14 @@ test('T10 page: New hides the list', async () => {
 
 // ================================================================ markup and style
 
-test('T10: index.html has the problems section in the panel, hidden, before "Nothing selected."', () => {
+// Updated in Task 13: "Nothing selected." and the node's details come
+// before the problems section.
+test('T10: index.html has the problems section in the panel, hidden, after "Nothing selected."', () => {
   const panel = HTML.match(/<section id="panel"[\s\S]*?<\/main>/)[0];
   assert.match(panel, /<section id="problems" aria-labelledby="problems-heading" hidden>\s*<h3 id="problems-heading" tabindex="-1">Connections to missing nodes<\/h3>\s*<p id="problems-intro"><\/p>\s*<ul id="problems-list"><\/ul>\s*<\/section>/);
   assert.ok(panel.indexOf('id="panel-heading"') < panel.indexOf('id="problems"'));
-  assert.ok(panel.indexOf('id="problems"') < panel.indexOf('id="panel-empty"'));
+  assert.ok(panel.indexOf('id="panel-empty"') < panel.indexOf('id="problems"'));
+  assert.ok(panel.indexOf('id="node-details"') < panel.indexOf('id="problems"'));
   assert.match(HTML, /<span id="download-note" hidden><\/span>/);
 });
 
