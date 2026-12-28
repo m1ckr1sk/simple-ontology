@@ -488,6 +488,7 @@ function bootPage(options) {
     addEventListener(t, fn) { (winListeners[t] = winListeners[t] || []).push(fn); }
   });
   ctx.window = ctx;
+  ctx.confirm = () => true; // Task 16: OK is pressed when asked about unsaved edits
   if (o.animate) ctx.matchMedia = q => ({ matches: !!o.reducedMotion && /reduce/.test(q) });
   ctx.cytoscape = fakeCytoscape(log);
   ctx.cytoscapeFcose = function () {};

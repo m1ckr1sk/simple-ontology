@@ -533,6 +533,7 @@ function bootPage() {
     addEventListener() {}
   });
   ctx.window = ctx;
+  ctx.confirm = () => true; // Task 16: OK is pressed when asked about unsaved edits
   ctx.cytoscape = fakeCytoscape(log);
   ctx.cytoscapeFcose = function () {};
   vm.runInContext(MODEL_SRC, ctx, { filename: 'model.js' });

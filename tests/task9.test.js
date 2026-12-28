@@ -310,7 +310,7 @@ test('T9 html: Download after Upload, before the hidden file input; file name bo
   assert.deepStrictEqual(order, ['btn-new', 'btn-upload', 'btn-download', 'file-input']);
   const btn = HTML.match(/<button\b[^>]*id="btn-download"[^>]*>([^<]*)<\/button>/);
   assert.strictEqual(btn[0], '<button type="button" id="btn-download" aria-keyshortcuts="Control+S Meta+S">Download</button>');
-  assert.match(HTML, /<label for="file-name" class="visually-hidden">File name<\/label><input type="text" id="file-name" value="ontology\.json" spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="done">/);
+  assert.match(HTML, /<label for="file-name" class="visually-hidden">File name<\/label><input type="text" id="file-name" value="ontology\.json" spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="done" aria-describedby="unsaved-mark">/); // describedby: Task 16
   assert.doesNotMatch(HTML, /File: /);
 });
 

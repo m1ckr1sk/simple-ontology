@@ -488,6 +488,7 @@ function boot(opts) {
     addEventListener() {}
   });
   ctx.window = ctx;
+  ctx.confirm = () => true; // Task 16: OK is pressed when asked about unsaved edits
   ctx.cytoscapeFcose = function () {}; // Task 12: the Network layout library has loaded
   if (!o.noLib) ctx.cytoscape = cytoscape;
   vm.runInContext(MODEL_SRC, ctx);

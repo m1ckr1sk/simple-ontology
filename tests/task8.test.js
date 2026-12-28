@@ -581,6 +581,7 @@ function bootPage8(options) {
     addEventListener: (t, fn) => { (winListeners[t] = winListeners[t] || []).push(fn); }
   });
   ctx.window = ctx;
+  ctx.confirm = () => true; // Task 16: OK is pressed when asked about unsaved edits
   ctx.cytoscapeFcose = function () {}; // Task 12: the Network layout library has loaded
   if (!opts.noLibrary) ctx.cytoscape = fakeCytoscape(log);
   vm.runInContext(MODEL_SRC, ctx, { filename: 'model.js' });

@@ -67,6 +67,7 @@ test('T15: markup - "Delete node" ends the node details, above the problems list
 
 // ================================================================ the page
 
+// task16.test.js and task16-tester.test.js slice this harness out, from here to the end marker below.
 function makeDom() {
   const docListeners = {};
   const document = {
@@ -393,6 +394,7 @@ function bootPage(options) {
   return { els, document, log, ctx, M, settle, open, key, docEvent, cyNow, tapNode, tapBackground, tabToGraph, type, leave, find, links, doc, msg, names, timers, frame, pendingFrames, clock, winListeners };
 }
 
+// End of the harness task16.test.js and task16-tester.test.js slice out.
 const nameBox = p => p.els['node-name'];
 const edgeIds = p => p.cyNow().edges.map(e => e.data.id).sort();
 const ANIMAL_EDGES = ['e["Animal","Living thing","is a"]', 'e["Dog","Animal","is a"]', 'e["Person","Animal","is a"]', 'e["Person","Dog","owns"]'];

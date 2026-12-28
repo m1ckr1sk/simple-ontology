@@ -193,7 +193,7 @@ test('T7-tester: toolbar has no controls for later tasks (Upload, Download, Node
 // Updated in Task 9: the file name is a text input with a hidden label.
 test('T7-tester: file name is a text input with a hidden "File name" label', () => {
   const fs1 = innerOf('file-status');
-  assert.match(fs1, /^\s*<label for="file-name" class="visually-hidden">File name<\/label><input type="text" id="file-name" value="ontology\.json"[^>]*>\s*$/);
+  assert.match(fs1, /^\s*<label for="file-name" class="visually-hidden">File name<\/label><input type="text" id="file-name" value="ontology\.json"[^>]*><span id="unsaved-mark"><\/span>\s*$/); // the mark: Task 16
   assert.strictEqual(tagWithId('file-name')[1].toLowerCase(), 'input');
   assert.doesNotMatch(tagWithId('file-name')[0], /aria-label|maxlength|placeholder|title=/);
 });
@@ -266,11 +266,15 @@ test('T7-tester: no ES modules (double-click / file:// support)', () => {
 });
 
 // Updated in Task 9: one keydown listener (Ctrl/Cmd+S).
-test('T7-tester: no confirm box, no beforeunload, and only keydown', () => {
-  assert.doesNotMatch(APP_SRC, /\bconfirm\s*\(|\balert\s*\(|\bprompt\s*\(/);
+// Updated in Task 16: confirm() asks before unsaved edits are lost, and
+// beforeunload warns on closing (one of each, only there).
+test('T7-tester: no alert or prompt box, confirm and beforeunload only for unsaved edits, and only keydown', () => {
+  assert.doesNotMatch(APP_SRC, /\balert\s*\(|\bprompt\s*\(/);
+  assert.strictEqual((APP_SRC.match(/\bconfirm\s*\(/g) || []).length, 1);
   assert.doesNotMatch(APP_SRC, /addEventListener\(\s*['"]key(up|press)/);
   assert.strictEqual((APP_SRC.match(/addEventListener\(\s*['"]keydown/g) || []).length, 1);
-  assert.doesNotMatch(APP_SRC, /onbeforeunload|beforeunload/);
+  assert.doesNotMatch(APP_SRC, /onbeforeunload/);
+  assert.strictEqual((APP_SRC.match(/beforeunload/g) || []).length, 1);
 });
 
 test('T7-tester: app.js shows text only through textContent', () => {

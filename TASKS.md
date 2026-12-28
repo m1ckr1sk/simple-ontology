@@ -745,7 +745,15 @@ Status: Done
 
 ## Task 16: Unsaved indicator and warning before losing edits
 
-Status: Not started
+Status: Done
+
+**Decisions (lead, from the UX design; no architect, as the task is very small):**
+
+- **The mark:** "(unsaved)" appears as a word beside the file-name box (`#unsaved-mark`, linked with `aria-describedby`) and in the window title. It is not a live region, because every edit already has its own message.
+- **What counts:** New starts as saved. Renaming the file in the toolbar does not count. A file the open-time checks changed opens as unsaved (this already works).
+- **Asking:** New, Upload and dropping a file ask with the browser's `confirm()`. A file is asked about after it is chosen, so the question can name it, and a refused or cancelled pick asks nothing. Unapplied panel typing is applied first, so it counts.
+- **Closing the page:** `beforeunload` applies typing, then warns if there are unsaved edits. The browser's own wording is used.
+- **Downloads:** a failed download keeps the mark (this already works).
 
 - **User can:** see in the toolbar whether there are edits since the last upload or download. The tool asks before Upload, New or closing the page would throw those edits away.
 - **Spec:** Opening and saving files, bullet 3; main-screen sketch ("animals.json (unsaved)").
@@ -755,6 +763,35 @@ Status: Not started
   - With no unsaved edits, none of these ask.
   - The behaviour follows decision D5.
 - **UX design:** Yes. **Very small:** Yes.
+
+**Results (Task 16):**
+
+- `node --test`: 1259 tests, all pass (new: `tests/task16.test.js`, `tests/task16-tester.test.js`).
+- The tester's browser script passed 62 of 62 checks in headless Chrome (file:// and http) and Edge (http); the round 1 version passed in all four combinations.
+- The toolbar layout check passed 15 of 15 at 1280, 768 and 360 px, at the widths 200% zoom gives, and with long and right-to-left file names.
+- Passed:
+  - Spec bullet 3 and D5. The mark appears after any edit and goes after a download or an undo back to the saved step. A file changed on open can't be cleared by undo, only by Download.
+  - New, Upload and a real file drop ask with unsaved edits, and Cancel keeps everything. A refused file or a cancelled picker asks nothing.
+  - A real tab close and navigating away show the browser's warning only with unsaved edits.
+  - Failed downloads keep the mark, and renaming the file never changes it.
+- Fix round 1:
+  - edits applied while a file was being read were lost without asking;
+  - Cancel threw away a refused panel name;
+  - the close warning could be skipped if applying typing threw.
+- Fix round 2: typing not yet applied during a slow open was lost without asking.
+- Code review: nothing to fix after round 2.
+
+**Known limits:**
+
+- A refused panel name with no other unsaved edits doesn't trigger a question on New, Upload or close, because it can't be saved anyway.
+- If the user cancels a browser "Save as" dialog, the file still counts as saved.
+- At 360 px with 200% zoom, the page scrolls sideways by about 56 px. This comes from earlier header text, not the mark.
+
+**Check by hand:**
+
+- In Chrome or Edge, opened by double-click: delete a node, then close the tab, and expect "Leave site?". Press Upload, then Cancel in the file picker, and expect no question. Upload another file, press Cancel, and expect focus back on Upload.
+- The same in Firefox and Safari.
+- A screen reader reading "(unsaved)" with the file-name box, and the window title.
 
 ## Task 17: Add, edit and delete connections in the panel
 

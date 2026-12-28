@@ -3056,6 +3056,7 @@
     fileInput: document.getElementById('file-input'),
     fileStatus: document.getElementById('file-status'),
     fileName: document.getElementById('file-name'),
+    unsavedMark: document.getElementById('unsaved-mark'),
     messages: document.getElementById('messages'),
     notice: document.getElementById('open-notice'),
     noticeHeading: document.getElementById('open-notice-heading'),
@@ -5678,6 +5679,8 @@
       showMessage(tooBigMessage(name, file.size), { error: true });
       return;
     }
+    if (!okToDiscard('Open ' + cleanFileName(name) + '?')) return;
+    var askedAt = state.history; // edits made while the file is read are asked about again
     var token = newAttempt();
     showMessage(openingMessage(name), { immediate: true });
     setBusy(true);
@@ -5693,6 +5696,13 @@
     }).then(function (text) {
       if (token !== state.readToken) return;
       historyBefore = state.history;
+      flushPanel('close'); // typing done while the file was read counts as an edit
+      historyBefore = state.history;
+      if (state.history !== askedAt && !okToDiscard('Open ' + cleanFileName(name) + '?')) {
+        setBusy(false);
+        showMessage('Did not open ' + cleanFileName(name) + '.' + UNCHANGED);
+        return;
+      }
       try {
         finishOpen(name, text);
       } finally {
@@ -5761,8 +5771,15 @@
     else showMessage(opened);
   }
 
+  // Applies panel typing, then asks before unsaved edits would be lost.
+  function okToDiscard(question) {
+    flushPanel('close'); // refused typing stays in its box, in case of Cancel
+    if (!Model.isUnsaved(state.history)) return true;
+    return window.confirm(question + ' Your unsaved changes to ' + state.fileName + ' will be lost. To keep them, press Cancel, then Download.');
+  }
+
   function onNew() {
-    // Task 16 asks first when there are unsaved edits.
+    if (!okToDiscard('Start a new, empty ontology?')) return;
     newAttempt();
     hideNotice();
     openDoc({ nodes: [] }, DEFAULT_FILE_NAME, false);
@@ -6197,7 +6214,9 @@
     // The tooltip shows the name in use (not what is being typed), in full
     // when the box cuts it short.
     el.fileStatus.title = state.fileName;
-    document.title = state.fileName + ' \u2013 ' + APP_TITLE;
+    var unsaved = Model.isUnsaved(state.history);
+    if (el.unsavedMark) el.unsavedMark.textContent = unsaved ? '(unsaved)' : '';
+    document.title = state.fileName + (unsaved ? ' (unsaved)' : '') + ' \u2013 ' + APP_TITLE;
   }
 
   function renderStatus(doc, missingCount) {
@@ -6312,9 +6331,19 @@
     el.btnDeleteNode.addEventListener('click', onDeleteNode);
   }
   el.graph.addEventListener('dblclick', onGraphDblClick);
-  // Typing that hasn't been applied is applied when the page closes (Task
-  // 16 will warn about unsaved edits).
+  // Typing that hasn't been applied is applied when the page closes, and
+  // the browser asks first when there are unsaved edits (its own wording).
   if (typeof window.addEventListener === 'function') {
+    window.addEventListener('beforeunload', function (e) {
+      try {
+        flushPanel('close');
+      } finally {
+        if (Model.isUnsaved(state.history)) {
+          e.preventDefault();
+          e.returnValue = '';
+        }
+      }
+    });
     window.addEventListener('pagehide', function () { flushPanel('close'); });
   }
   if (el.groupLayout) {

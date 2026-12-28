@@ -88,6 +88,18 @@ button:hover {
   text-align: right;
   font-weight: normal;
   color: var(--text);
+  /* "(unsaved)" stays beside the box at every width. */
+  display: inline-flex;
+  align-items: center;
+}
+
+#unsaved-mark {
+  color: var(--text);
+  white-space: nowrap;
+}
+
+#unsaved-mark:not(:empty) {
+  margin-left: 0.5rem;
 }
 
 /* The file name box. app.js sets its size attribute from the name's length
@@ -1003,6 +1015,8 @@ body.is-opening * {
   }
 
   #file-name {
+    flex: 1 1 auto;
+    min-width: 0;
     width: 100%;
     max-width: none;
   }
