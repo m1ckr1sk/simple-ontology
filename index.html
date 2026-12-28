@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ontology.json – Ontology graph editor</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="lib/cytoscape.min.js" defer></script>
+  <script src="lib/cytoscape-dagre.min.js" defer></script>
+  <script src="lib/layout-base.js" defer></script>
+  <script src="lib/cose-base.js" defer></script>
+  <script src="lib/cytoscape-fcose.js" defer></script>
+  <script src="model.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header id="toolbar">
+    <h1 class="visually-hidden">Ontology graph editor</h1>
+    <div class="toolbar-group" id="group-file">
+      <button type="button" id="btn-new" title="Start a new, empty ontology">New</button>
+      <button type="button" id="btn-upload" title="Open a .json ontology file from your computer">Upload</button>
+      <button type="button" id="btn-download" aria-keyshortcuts="Control+S Meta+S">Download</button>
+      <input type="file" id="file-input" accept=".json,application/json" hidden aria-label="Choose an ontology file to upload">
+      <span id="download-note" hidden></span>
+    </div>
+    <div class="toolbar-group" id="group-edit">
+      <button type="button" id="btn-add-node" title="Add a node. You type its name in the panel.">+ Node</button>
+    </div>
+    <div class="toolbar-group" id="group-layout" hidden>
+      <fieldset id="layout-choice">
+        <legend class="visually-hidden">Layout</legend>
+        <label class="layout-option" title="General concepts at the top, specific ones below"><input type="radio" name="layout" value="hierarchy" id="layout-hierarchy"><span>Hierarchy</span></label>
+        <label class="layout-option" title="Connected nodes sit close together"><input type="radio" name="layout" value="network" id="layout-network" checked><span>Network</span></label>
+      </fieldset>
+      <span id="rank-by" title="Connections with this label decide which nodes go higher. Other connections are still drawn." hidden><label for="rank-label">Rank by</label><select id="rank-label"></select></span>
+    </div>
+    <div id="file-status" title="ontology.json">
+      <label for="file-name" class="visually-hidden">File name</label><input type="text" id="file-name" value="ontology.json" spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="done" aria-describedby="unsaved-mark"><span id="unsaved-mark"></span>
+    </div>
+  </header>
+
+  <div id="messages" role="status" aria-live="polite"></div>
+
+  <section id="open-notice" aria-labelledby="open-notice-heading" hidden>
+    <h2 id="open-notice-heading"></h2>
+    <button type="button" id="btn-close-notice">Close notice</button>
+    <ul id="open-notice-list" tabindex="0" aria-labelledby="open-notice-heading"></ul>
+    <p id="open-notice-footer"></p>
+  </section>
+
+  <main id="workspace">
+    <section id="graph-area" aria-labelledby="graph-heading">
+      <h2 id="graph-heading" class="visually-hidden">Graph</h2>
+      <div id="graph" role="application" aria-roledescription="graph" aria-label="Graph of ontology.json: no nodes yet." aria-describedby="graph-keys"></div>
+      <div id="graph-live" class="visually-hidden" aria-live="polite"></div>
+      <div id="node-tip" hidden aria-hidden="true"><p id="node-tip-name" dir="auto"></p><p id="node-tip-desc" dir="auto"></p><p id="node-tip-more" hidden>Select the node to read all of it.</p></div>
+      <div id="graph-empty">
+        <p>No nodes yet</p>
+        <p class="graph-empty-hint">Upload a .json file, or drag one onto this page, to open an ontology.</p>
+        <p class="graph-empty-hint">To start from scratch, press + Node or double-click here.</p>
+      </div>
+      <div id="graph-footer">
+        <p id="status-line">0 nodes, 0 connections</p>
+        <span id="zoom-note"></span>
+        <span id="selection-note" hidden></span>
+        <p id="graph-keys">Arrow keys: move between nodes. Enter: select. F2: edit the name. Delete: delete the selected connection, or the selected node if no connection is selected. Escape: clear selection.</p>
+        <div id="view-controls" role="group" aria-label="View" hidden>
+          <button type="button" id="btn-zoom-out" class="zoom-button" aria-label="Zoom out" title="Zoom out (&#x2212;)" aria-keyshortcuts="-">&#x2212;</button>
+          <button type="button" id="btn-zoom-in" class="zoom-button" aria-label="Zoom in" title="Zoom in (+)" aria-keyshortcuts="Plus =">+</button>
+          <button type="button" id="btn-fit" title="Show the whole graph (0)" aria-keyshortcuts="0">Fit to screen</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="panel" aria-labelledby="panel-heading">
+      <h2 id="panel-heading" tabindex="-1">Details</h2>
+      <p id="panel-empty">Nothing selected.</p>
+      <div id="node-details" hidden>
+        <h3 id="new-node-heading" hidden>New node</h3>
+        <div id="node-fields">
+          <label for="node-name">Name</label>
+          <input type="text" id="node-name" dir="auto" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-describedby="node-name-error node-name-hint">
+          <p id="node-name-error" class="field-error" aria-live="polite"></p>
+          <p id="node-name-hint" class="field-hint">Press Enter to rename. Escape puts back the current name.</p>
+          <div id="new-node-actions" hidden>
+            <button type="button" id="btn-add-confirm">Add node</button>
+            <button type="button" id="btn-add-cancel">Cancel</button>
+          </div>
+          <div id="node-description-field">
+            <label for="node-description">Description</label>
+            <textarea id="node-description" dir="auto" rows="4" aria-describedby="node-description-hint"></textarea>
+            <p id="node-description-hint" class="field-hint">Applied when you leave this box. Enter starts a new line.</p>
+          </div>
+        </div>
+        <div id="node-connections">
+          <h3 id="out-heading">Connections from</h3>
+          <ul id="out-list" class="conn-list"></ul>
+          <p id="out-none" class="conn-none" hidden>None.</p>
+          <button type="button" id="btn-add-conn" title="Add a connection from this node">+ Add connection</button>
+          <div id="conn-form" role="group" aria-labelledby="conn-form-heading" hidden>
+            <h4 id="conn-form-heading"></h4>
+            <label for="conn-label">Label (optional)</label>
+            <input type="text" id="conn-label" list="conn-labels" dir="auto" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-describedby="conn-label-error conn-label-hint">
+            <p id="conn-label-hint" class="field-hint"></p>
+            <p id="conn-label-error" class="field-error" aria-live="polite"></p>
+            <label for="conn-target">Connects to</label>
+            <input type="text" id="conn-target" list="conn-targets" dir="auto" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-describedby="conn-target-error conn-target-hint">
+            <p id="conn-target-hint" class="field-hint"></p>
+            <p id="conn-target-error" class="field-error" aria-live="polite"></p>
+            <div id="conn-add-actions" class="conn-actions">
+              <button type="button" id="btn-conn-add">Add connection</button>
+              <button type="button" id="btn-conn-cancel">Cancel</button>
+            </div>
+            <div id="conn-edit-actions" class="conn-actions">
+              <button type="button" id="btn-conn-reverse" aria-describedby="conn-reverse-error conn-reverse-hint">Reverse direction</button>
+              <button type="button" id="btn-conn-delete">Delete connection</button>
+              <button type="button" id="btn-conn-done">Done</button>
+              <p id="conn-reverse-hint" class="field-hint"></p>
+              <p id="conn-reverse-error" class="field-error" aria-live="polite"></p>
+            </div>
+            <datalist id="conn-labels"></datalist>
+            <datalist id="conn-targets"></datalist>
+          </div>
+          <h3 id="in-heading" tabindex="-1">Connections to</h3>
+          <ul id="in-list" class="conn-list"></ul>
+          <p id="in-none" class="conn-none" hidden>None.</p>
+        </div>
+        <button type="button" id="btn-delete-node" title="Delete this node and every connection to or from it. Ctrl+Z puts them back.">Delete node</button>
+      </div>
+      <section id="problems" aria-labelledby="problems-heading" hidden>
+        <h3 id="problems-heading" tabindex="-1">Connections to missing nodes</h3>
+        <p id="problems-intro"></p>
+        <ul id="problems-list"></ul>
+      </section>
+    </section>
+  </main>
+
+  <div id="drop-overlay" aria-hidden="true" hidden>
+    <div class="drop-box">
+      <p class="drop-title">Drop the .json file to open it</p>
+      <p class="drop-note">The file is read on this computer and is not sent anywhere.</p>
+    </div>
+  </div>
+</body>
+</html>
