@@ -122,12 +122,15 @@ button:hover {
   padding: calc(0.5rem - 1px);
 }
 
-/* "+ Node" while a file is opening: it stays focusable but does nothing. */
+/* "+ Node" and "Delete node" while a file is opening: they stay focusable
+   but do nothing. */
+#btn-delete-node[aria-disabled="true"],
 #btn-add-node[aria-disabled="true"] {
   color: var(--text-secondary);
   cursor: default;
 }
 
+#btn-delete-node[aria-disabled="true"]:hover,
 #btn-add-node[aria-disabled="true"]:hover {
   background: #fff;
 }
@@ -732,8 +735,13 @@ body.is-opening * {
 #new-node-heading[hidden],
 #new-node-actions[hidden],
 #node-description-field[hidden],
-#node-connections[hidden] {
+#node-connections[hidden],
+#btn-delete-node[hidden] {
   display: none;
+}
+
+#btn-delete-node {
+  margin-top: 1rem;
 }
 
 .conn-no-label {

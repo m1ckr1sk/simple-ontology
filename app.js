@@ -1475,12 +1475,30 @@
       remainingSentence(remaining) + ' ' + mod + '+Z undoes this.';
   }
 
+  // connectionCount(n) -> "1 connection", "3 connections"
+  function connectionCount(n) {
+    return n === 1 ? '1 connection' : numberFormat.format(n) + ' connections';
+  }
+
+  /*
+   * deletedMessage(name, removed, before, after, mod) -> the message after
+   * deleting a node. removed: connections that went with it; before and
+   * after: connections to missing nodes, said only when the count changed.
+   */
+  function deletedMessage(name, removed, before, after, mod) {
+    var text = 'Deleted node ' + quoteName(name) + (removed > 0
+      ? ' and ' + connectionCount(removed) + ' to or from it.'
+      : '. It had no connections.');
+    if (after !== before) text += ' ' + remainingSentence(after);
+    return text + ' ' + mod + '+Z undoes this.';
+  }
+
   /*
    * undoMessage(kind, step, before, after) -> the message after undo or
    * redo. kind: 'undo' | 'redo'; step: the { edit, info } from Model.undo
    * or Model.redo (null when there was nothing to do); before and after:
    * connections to missing nodes before and after. Task 14 adds adding,
-   * renaming and describing a node.
+   * renaming and describing a node; Task 15 deleting one.
    */
   function undoMessage(kind, step, before, after) {
     var redo = kind === 'redo';
@@ -1499,6 +1517,8 @@
       text = verb + 'renaming ' + quoteName(info.oldName) + ' to ' + quoteName(info.name) + '.';
     } else if (step.edit === 'setDescription' && typeof info.name === 'string') {
       text = verb + 'the change to the description of ' + quoteName(info.name) + '.';
+    } else if (step.edit === 'deleteNode' && typeof info.name === 'string') {
+      text = verb + 'deleting node ' + quoteName(info.name) + (info.removed > 0 ? ' and ' + connectionCount(info.removed) : '') + '.';
     } else {
       text = verb + 'the last change.';
     }
@@ -2932,6 +2952,7 @@
         changeFailedMessage: changeFailedMessage,
         createdMessage: createdMessage,
         removedMessage: removedMessage,
+        deletedMessage: deletedMessage,
         undoMessage: undoMessage,
         undoShortcut: undoShortcut,
         undoKeyKind: undoKeyKind,
@@ -3091,7 +3112,8 @@
     btnAddConfirm: document.getElementById('btn-add-confirm'),
     btnAddCancel: document.getElementById('btn-add-cancel'),
     nodeDescriptionField: document.getElementById('node-description-field'),
-    nodeConnections: document.getElementById('node-connections')
+    nodeConnections: document.getElementById('node-connections'),
+    btnDeleteNode: document.getElementById('btn-delete-node') // Task 15
   };
 
   var platformName = typeof navigator === 'undefined' ? '' :
@@ -4500,7 +4522,8 @@
    * Keys pressed while the graph itself has focus. Returns true when the
    * key was used (and its default prevented). Arrow keys move keyboard
    * focus to the nearest node that way (nearestInDirection), panning just
-   * enough to keep it in view; Enter or Space selects it; Escape hides the
+   * enough to keep it in view; Enter or Space selects it; Delete or
+   * Backspace deletes the selected node; Escape hides the
    * tip and clears the selection. Nothing while a file
    * is opening, without nodes, or with Ctrl, Cmd or Alt held.
    */
@@ -4524,6 +4547,7 @@
       if (!e.repeat) editFocusedName();
       return true;
     }
+    if (onDeleteKey(e)) return true;
     if (e.key === 'Escape') {
       if (tip.name === null && tip.timer === null && state.selected === null) return false;
       e.preventDefault();
@@ -4532,6 +4556,19 @@
       return true;
     }
     return false;
+  }
+
+  /*
+   * Task 15: Delete or Backspace on the graph, or with focus on the page
+   * itself (a click on a node leaves it there), deletes the selected node
+   * (Task 17 checks a selected connection first). Returns true when used.
+   */
+  function onDeleteKey(e) {
+    if (e.key !== 'Delete' && e.key !== 'Backspace') return false;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.keyCode === 229 || busyNow) return false;
+    e.preventDefault();
+    if (!e.repeat) onDeleteNode();
+    return true;
   }
 
   // Escape away from the graph clears the selection when focus is on the
@@ -4652,6 +4689,7 @@
     setHidden(el.newNodeActions, !isNew);
     setHidden(el.nodeDescriptionField, isNew);
     setHidden(el.nodeConnections, isNew);
+    setHidden(el.btnDeleteNode, isNew);
     setText(el.nodeNameHint, isNew ? NEW_NAME_HINT : RENAME_HINT);
   }
 
@@ -5479,6 +5517,32 @@
   }
 
   /*
+   * Task 15: "Delete node" or Delete/Backspace on the graph. One edit that
+   * removes the selected node and every connection to or from it; no
+   * confirmation, as undo brings it all back. The selection clears; focus
+   * stays on the graph, or (from the button) goes to the panel's heading.
+   */
+  var NOTHING_TO_DELETE = 'Nothing is selected. Press Enter to select a node, then Delete.';
+
+  function onDeleteNode() {
+    if (busyNow) return; // the button is aria-disabled while a file opens
+    if (state.selected === null) {
+      showMessage(NOTHING_TO_DELETE);
+      return;
+    }
+    flushPanel('leave');
+    var name = state.selected; // read after the flush: a rename changes it
+    var r = Model.applyEdit(state.history, 'deleteNode', name);
+    if (!r.ok) {
+      showMessage(r.error.message, { error: true });
+      return;
+    }
+    var c = commitHistory(r.history, { edit: 'deleteNode', info: r.info }, 'edit');
+    if (!c) return;
+    showMessage(deletedMessage(name, r.info.removed, countRows(c.before), countRows(c.after), MOD) + c.note);
+  }
+
+  /*
    * Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z. Typing in the panel is applied first
    * (flushPanel), except when the keys come from an empty "New node" form
    * (keepPending), which stays open. When a missing name comes back into
@@ -5487,7 +5551,8 @@
    * away, focus goes to the list's heading, or to Download when nothing is
    * left to fix. A Name or Description box with focus shows the value put
    * back, the caret at its end; if the node itself went (undoing adding
-   * it), focus goes to "+ Node". Redoing an added node selects it again.
+   * it), focus goes to "+ Node". Redoing an added node, or undoing a
+   * deleted one, selects it again.
    * Otherwise focus stays where it is.
    */
   function onUndoRedo(kind, keepPending) {
@@ -5501,7 +5566,9 @@
     var nowhere = !active || active === document.body;
     var inList = isInProblems(active);
     var inBox = !!active && (active === el.nodeName || active === el.nodeDescription);
-    var select = (!keepPending && kind === 'redo' && r.step.edit === 'addNode' && r.step.info) ? r.step.info.name : undefined;
+    var select;
+    if (!keepPending && r.step.info && ((kind === 'redo' && r.step.edit === 'addNode') ||
+        (kind === 'undo' && r.step.edit === 'deleteNode'))) select = r.step.info.name;
     var c = commitHistory(r.history, r.step, kind, { select: select });
     if (!c) return;
     showMessage(undoMessage(kind, r.step, countRows(c.before), countRows(c.after)) + c.note);
@@ -5571,6 +5638,7 @@
     // "+ Node" does nothing while a file opens (aria-disabled, not
     // disabled, so it keeps focus and its tooltip).
     if (el.btnAddNode) setAttr(el.btnAddNode, 'aria-disabled', busy ? 'true' : null);
+    if (el.btnDeleteNode) setAttr(el.btnDeleteNode, 'aria-disabled', busy ? 'true' : null);
     if (busy) {
       el.graphArea.setAttribute('aria-busy', 'true');
       document.body.classList.add('is-opening');
@@ -5991,6 +6059,7 @@
       return;
     }
     if (e.target === el.graph && onGraphKey(e)) return;
+    if (state.selected !== null && (!e.target || e.target === document.body) && onDeleteKey(e)) return;
     if (el.nodeName && e.target === el.nodeName && !e.isComposing && e.keyCode !== 229 &&
         !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (e.key === 'Enter') {
@@ -6237,6 +6306,10 @@
     el.btnAddCancel.addEventListener('mousedown', keepBoxFocus);
     el.btnAddCancel.addEventListener('click', cancelPending);
     el.btnAddCancel.addEventListener('blur', onPendingButtonBlur);
+  }
+  if (el.btnDeleteNode) {
+    el.btnDeleteNode.title = 'Delete this node and every connection to or from it. ' + MOD + '+Z puts them back.';
+    el.btnDeleteNode.addEventListener('click', onDeleteNode);
   }
   el.graph.addEventListener('dblclick', onGraphDblClick);
   // Typing that hasn't been applied is applied when the page closes (Task

@@ -701,7 +701,15 @@ Status: Done
 
 ## Task 15: Delete a node
 
-Status: Not started
+Status: Done
+
+**Decisions (lead, from the UX design; no architect, as the task is very small):**
+
+- A "Delete node" button sits at the bottom of the node details, above the problems list. It is hidden in the New node form and `aria-disabled` while busy.
+- Delete or Backspace deletes the selected node when focus is on the graph, or on the page itself after a mouse click (as Escape already works). It never acts in text fields or on panel buttons. A held key deletes once. With nothing selected, the graph route shows a message saying how to select; the page route leaves the key alone. (Corrected after testing: at first the key only worked with focus on the graph, so a node clicked with the mouse could not be deleted by key.)
+- Unapplied typing is applied first, as for other edits.
+- Undo brings the node back selected. After the key route focus stays on the graph; after the button route it goes to the panel heading.
+- Messages: `Deleted node "Animal" and 3 connections to or from it.` / `… It had no connections.`, plus the missing-node sentence when the count changes, then the undo hint. Undo and redo: `Undid deleting node "Animal" and 3 connections.`
 
 - **User can:** select a node and press Delete, or use "Delete node" in the panel. The node and all its connections go, the tool says how many connections went, and undo brings everything back.
 - **Spec:** Editing table row "Delete a node"; paragraph after the table (no confirmation box).
@@ -710,6 +718,30 @@ Status: Not started
   - No confirmation box appears.
   - Pressing Delete while typing in a panel field deletes text, not the node.
 - **UX design:** Yes. **Very small:** Yes.
+
+**Results (Task 15):**
+
+- `node --test`: 1202 tests, all pass (new: `tests/task15.test.js`, `tests/task15-tester.test.js`).
+- The tester's browser script passed 77 of 77 checks in headless Chrome and Edge, both by file:// and over http.
+- Passed:
+  - AC 5 by the button and by the key. One undo restores the node and its connections, selected, and the download after undo is byte-identical.
+  - No confirmation box.
+  - Delete or Backspace in the Name, Description and file-name boxes only edits text. Backspace never navigates back.
+  - Loops, connections to missing nodes, the last node, `<script>` names, and the glide after deleting a hub.
+- Fix round 1: Delete did nothing after selecting a node with the mouse, because a click leaves focus on the page, not the graph. The key now also works from the page.
+- Fix round 2: from the page, the key acts only when a node is selected.
+- Code review: nothing to fix after round 2. Task 14's checks still pass.
+
+**Known limits:**
+
+- After a button delete on a narrow screen, the page scrolls to the panel heading. The heading, message and graph stay in view.
+- At 1280×800, "Delete node" can sit below the fold of the panel for nodes with several connections. The Delete key is the quick route.
+- If typing is applied just before a delete (a pending new node, or a refused name that is dropped), only the "Deleted…" message stays on screen, so undo may take two steps without a word about the first.
+
+**Check by hand:**
+
+- Backspace on a real Mac keyboard, and the Cmd wording in the button's tooltip.
+- Firefox and Safari, and a screen reader on the delete messages.
 
 ## Task 16: Unsaved indicator and warning before losing edits
 

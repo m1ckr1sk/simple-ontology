@@ -103,15 +103,16 @@ test('T7: the header has exactly four buttons, New, Upload, Download and + Node'
   for (const b of buttons) assert.match(b, /\btype="button"/);
   // Outside the header, only the changes notice's Close button (Task 8),
   // the view controls under the graph (Task 11) and the "New node" form's
-  // Add node and Cancel (Task 14).
+  // Add node and Cancel (Task 14), and "Delete node" (Task 15).
   const all = [...HTML.matchAll(/<button\b[^>]*>/gi)].map(m => m[0]);
-  assert.strictEqual(all.length, 10, all.join('\n'));
+  assert.strictEqual(all.length, 11, all.join('\n'));
   assert.match(all[4], /\bid="btn-close-notice"/);
   assert.match(all[5], /\bid="btn-zoom-out"/);
   assert.match(all[6], /\bid="btn-zoom-in"/);
   assert.match(all[7], /\bid="btn-fit"/);
   assert.match(all[8], /\bid="btn-add-confirm"/);
   assert.match(all[9], /\bid="btn-add-cancel"/);
+  assert.match(all[10], /\bid="btn-delete-node"/);
 });
 
 test('T7: the page has the required ids', () => {

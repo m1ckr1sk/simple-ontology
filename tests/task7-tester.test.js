@@ -172,8 +172,8 @@ test('T7-tester: controls are New, Upload, Download (+ hidden file input), the f
   // Task 13 adds the panel's heading (tabindex="-1", focused by script only).
   // Task 14 adds "+ Node" in the toolbar, and in the panel the Name box,
   // Add node and Cancel, and the Description box (the name is no longer a
-  // tabindex="-1" text).
-  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button', '<button', '<button', '<input', '<button', '<input', '<input', '<select', '<input', '<button', 'tabindex=', '<button', '<button', '<button', 'tabindex=', '<input', '<button', '<button', '<textarea', 'tabindex=']);
+  // tabindex="-1" text). Task 15 adds "Delete node" in the panel.
+  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button', '<button', '<button', '<input', '<button', '<input', '<input', '<select', '<input', '<button', 'tabindex=', '<button', '<button', '<button', 'tabindex=', '<input', '<button', '<button', '<textarea', '<button', 'tabindex=']);
   const b = HTML.match(/<button\b([^>]*)>([\s\S]*?)<\/button>/i);
   assert.strictEqual(b[2].trim(), 'New');
   assert.match(b[1], /title="Start a new, empty ontology"/);

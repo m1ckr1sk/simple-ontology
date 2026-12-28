@@ -263,7 +263,7 @@ test('T13: markup - graph is an application with a key hint, live region, tip an
   const footer = area.match(/<div id="graph-footer">[\s\S]*$/)[0];
   assert.match(footer, /<span id="selection-note" hidden><\/span>/);
   // Updated in Task 14: F2 edits the name.
-  assert.match(footer, /<p id="graph-keys">Arrow keys: move between nodes\. Enter: select\. F2: edit the name\. Escape: clear selection\.<\/p>/);
+  assert.match(footer, /<p id="graph-keys">Arrow keys: move between nodes\. Enter: select\. F2: edit the name\. Delete: delete the selected node\. Escape: clear selection\.<\/p>/);
   const panel = HTML.match(/<section id="panel"[\s\S]*?<\/main>/)[0];
   assert.match(panel, /<h2 id="panel-heading" tabindex="-1">Details<\/h2>\s*<p id="panel-empty">Nothing selected\.<\/p>\s*<div id="node-details" hidden>/);
   // Updated in Task 14: the name and description are edited in a form
@@ -832,9 +832,9 @@ test('T13 page: keys move between nodes only while the graph has focus', async (
   assert.strictEqual(p.live(), 'Living thing. Anything that is or was alive. 0 connections from it, 1 to it. Connected to Animal.');
   p.key('ArrowDown');
   assert.strictEqual(p.live(), 'Animal. A living thing that eats and moves. 1 connection from it, 2 to it. Selected.');
-  // Modifiers and Delete are left alone.
+  // Modifiers and other keys are left alone (Delete deletes since Task 15).
   assert.strictEqual(p.key('ArrowLeft', { altKey: true }).defaultPrevented, false);
-  assert.strictEqual(p.key('Delete').defaultPrevented, false);
+  assert.strictEqual(p.key('Home').defaultPrevented, false);
   assert.strictEqual(inst.classesOf('Animal'), 'focus-ring sel');
 });
 

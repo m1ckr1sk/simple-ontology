@@ -64,7 +64,7 @@
         <p id="status-line">0 nodes, 0 connections</p>
         <span id="zoom-note"></span>
         <span id="selection-note" hidden></span>
-        <p id="graph-keys">Arrow keys: move between nodes. Enter: select. F2: edit the name. Escape: clear selection.</p>
+        <p id="graph-keys">Arrow keys: move between nodes. Enter: select. F2: edit the name. Delete: delete the selected node. Escape: clear selection.</p>
         <div id="view-controls" role="group" aria-label="View" hidden>
           <button type="button" id="btn-zoom-out" class="zoom-button" aria-label="Zoom out" title="Zoom out (&#x2212;)" aria-keyshortcuts="-">&#x2212;</button>
           <button type="button" id="btn-zoom-in" class="zoom-button" aria-label="Zoom in" title="Zoom in (+)" aria-keyshortcuts="Plus =">+</button>
@@ -101,6 +101,7 @@
           <ul id="in-list" class="conn-list"></ul>
           <p id="in-none" class="conn-none" hidden>None.</p>
         </div>
+        <button type="button" id="btn-delete-node" title="Delete this node and every connection to or from it. Ctrl+Z puts them back.">Delete node</button>
       </div>
       <section id="problems" aria-labelledby="problems-heading" hidden>
         <h3 id="problems-heading" tabindex="-1">Connections to missing nodes</h3>
