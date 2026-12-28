@@ -20,6 +20,12 @@ param identityId string
 @description('Full image reference, for example shareddevxxxxx.azurecr.io/simple-ontology:<commit>.')
 param image string
 
+@description('Custom domain, or empty for none. Its DNS needs a CNAME to the app and a TXT record asuid.<name> with the environment\'s verification ID.')
+param customDomainName string = ''
+
+@description('Name of a certificate in the shared environment that covers customDomainName.')
+param certificateName string = ''
+
 var appName = 'simple-ontology'
 
 resource app 'Microsoft.App/containerApps@2024-03-01' = {
@@ -47,6 +53,13 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
         targetPort: 8080
         transport: 'auto'
         allowInsecure: false
+        customDomains: empty(customDomainName) ? [] : [
+          {
+            name: customDomainName
+            bindingType: 'SniEnabled'
+            certificateId: '${containerAppsEnvironmentId}/certificates/${certificateName}'
+          }
+        ]
       }
       registries: [
         {

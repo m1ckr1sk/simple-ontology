@@ -17,6 +17,10 @@ env:
   APP: simple-ontology
   RESOURCE_GROUP: rg-simple-ontology-dev
   LOCATION: uksouth
+  # Proxied through Cloudflare. The certificate is the shared environment's Cloudflare origin
+  # certificate for *.whatthe.uk, which cricket-scorer added.
+  CUSTOM_DOMAIN: ontology.whatthe.uk
+  CERTIFICATE: cricket-scorer-dev-domain
 
 jobs:
   deploy:
@@ -64,6 +68,7 @@ jobs:
             --template-file infra/main.bicep \
             --parameters containerAppsEnvironmentId="$ENVIRONMENT_ID" containerRegistryServer="$REGISTRY_SERVER" \
               identityId="$IDENTITY_ID" image="$IMAGE" \
+              customDomainName="$CUSTOM_DOMAIN" certificateName="$CERTIFICATE" \
             --query properties.outputs.url.value --output tsv)
           echo "URL=$url" >> "$GITHUB_ENV"
 
