@@ -1,0 +1,794 @@
+{
+  "@context": {
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "so": "https://m1ckr1sk.github.io/simple-ontology/vocab#",
+    "nodes": "@graph",
+    "name": "rdfs:label",
+    "description": "rdfs:comment",
+    "connections": "so:connection",
+    "to": { "@id": "so:to", "@type": "@id" },
+    "label": "so:label"
+  },
+  "nodes": [
+    {
+      "@id": "#Aerospace%20Metals%20Industry",
+      "name": "Aerospace Metals Industry",
+      "description": "The aerospace supply chain for producing, qualifying, transforming and maintaining flight-grade metallic materials.",
+      "connections": [
+        { "to": "#Alloys%20and%20Metals", "label": "includes" },
+        { "to": "#Feedstocks%20and%20Forms", "label": "includes" },
+        { "to": "#Production%20and%20Processing", "label": "includes" },
+        { "to": "#Standards%20and%20Qualification", "label": "includes" },
+        { "to": "#Testing%20and%20Properties", "label": "includes" },
+        { "to": "#Components%20and%20Applications", "label": "includes" },
+        { "to": "#Industry%20Organisations", "label": "includes" },
+        { "to": "#Supply%20Chain%20and%20Sustainability", "label": "includes" }
+      ]
+    },
+    {
+      "@id": "#Alloys%20and%20Metals",
+      "name": "Alloys and Metals",
+      "description": "Knowledge domain covering alloys and metals in aerospace metals.",
+      "connections": [
+        { "to": "#Aluminium%20Alloys", "label": "includes" },
+        { "to": "#2024%20Aluminium", "label": "includes" },
+        { "to": "#7075%20Aluminium", "label": "includes" },
+        { "to": "#7050%20Aluminium", "label": "includes" },
+        { "to": "#6061%20Aluminium", "label": "includes" },
+        { "to": "#Aluminium-Lithium%20Alloys", "label": "includes" },
+        { "to": "#Titanium%20Alloys", "label": "includes" },
+        { "to": "#Ti-6Al-4V", "label": "includes" },
+        { "to": "#Ti-6Al-2Sn-4Zr-2Mo", "label": "includes" },
+        { "to": "#Nickel%20Superalloys", "label": "includes" },
+        { "to": "#Inconel%20718", "label": "includes" },
+        { "to": "#Inconel%20625", "label": "includes" },
+        { "to": "#Rene%2041", "label": "includes" },
+        { "to": "#Cobalt%20Alloys", "label": "includes" },
+        { "to": "#High-Strength%20Steel", "label": "includes" },
+        { "to": "#300M%20Steel", "label": "includes" },
+        { "to": "#17-4PH%20Stainless%20Steel", "label": "includes" },
+        { "to": "#Magnesium%20Alloys", "label": "includes" },
+        { "to": "#Copper%20Alloys", "label": "includes" }
+      ]
+    },
+    {
+      "@id": "#Feedstocks%20and%20Forms",
+      "name": "Feedstocks and Forms",
+      "description": "Knowledge domain covering feedstocks and forms in aerospace metals.",
+      "connections": [
+        { "to": "#Titanium%20Sponge", "label": "includes" },
+        { "to": "#Vacuum-Melted%20Ingot", "label": "includes" },
+        { "to": "#Forging%20Billet", "label": "includes" },
+        { "to": "#Plate%20and%20Sheet", "label": "includes" },
+        { "to": "#Extrusion", "label": "includes" },
+        { "to": "#Metal%20Powder", "label": "includes" },
+        { "to": "#Titanium%20Wire", "label": "includes" },
+        { "to": "#Recycled%20Aerospace%20Scrap", "label": "includes" }
+      ]
+    },
+    {
+      "@id": "#Production%20and%20Processing",
+      "name": "Production and Processing",
+      "description": "Knowledge domain covering production and processing in aerospace metals.",
+      "connections": [
+        { "to": "#Vacuum%20Arc%20Remelting", "label": "includes" },
+        { "to": "#Vacuum%20Induction%20Melting", "label": "includes" },
+        { "to": "#Electron%20Beam%20Melting", "label": "includes" },
+        { "to": "#Open%20Die%20Forging", "label": "includes" },
+        { "to": "#Closed%20Die%20Forging", "label": "includes" },
+        { "to": "#Investment%20Casting", "label": "includes" },
+        { "to": "#Isothermal%20Forging", "label": "includes" },
+        { "to": "#Hot%20Rolling", "label": "includes" },
+        { "to": "#CNC%20Machining", "label": "includes" },
+        { "to": "#Chemical%20Milling", "label": "includes" },
+        { "to": "#Powder%20Bed%20Fusion", "label": "includes" },
+        { "to": "#Directed%20Energy%20Deposition", "label": "includes" },
+        { "to": "#Hot%20Isostatic%20Pressing", "label": "includes" },
+        { "to": "#Solution%20Heat%20Treatment", "label": "includes" },
+        { "to": "#Precipitation%20Ageing", "label": "includes" },
+        { "to": "#Anodising", "label": "includes" },
+        { "to": "#Shot%20Peening", "label": "includes" },
+        { "to": "#Surface%20Coating", "label": "includes" },
+        { "to": "#Friction%20Stir%20Welding", "label": "includes" },
+        { "to": "#Electron%20Beam%20Welding", "label": "includes" }
+      ]
+    },
+    {
+      "@id": "#Standards%20and%20Qualification",
+      "name": "Standards and Qualification",
+      "description": "Knowledge domain covering standards and qualification in aerospace metals.",
+      "connections": [
+        { "to": "#MMPDS-2026", "label": "includes" },
+        { "to": "#SAE%20AMS%20Specifications", "label": "includes" },
+        { "to": "#AMS4911", "label": "includes" },
+        { "to": "#AMS2750", "label": "includes" },
+        { "to": "#AS9100", "label": "includes" },
+        { "to": "#Nadcap", "label": "includes" },
+        { "to": "#EN%209100", "label": "includes" },
+        { "to": "#EN%2010204", "label": "includes" },
+        { "to": "#Material%20Traceability", "label": "includes" },
+        { "to": "#First%20Article%20Inspection", "label": "includes" },
+        { "to": "#Process%20Qualification", "label": "includes" },
+        { "to": "#A-Basis%20Allowable", "label": "includes" },
+        { "to": "#B-Basis%20Allowable", "label": "includes" },
+        { "to": "#Airworthiness", "label": "includes" }
+      ]
+    },
+    {
+      "@id": "#Testing%20and%20Properties",
+      "name": "Testing and Properties",
+      "description": "Knowledge domain covering testing and properties in aerospace metals.",
+      "connections": [
+        { "to": "#Tensile%20Strength", "label": "includes" },
+        { "to": "#Yield%20Strength", "label": "includes" },
+        { "to": "#Fatigue%20Resistance", "label": "includes" },
+        { "to": "#Fracture%20Toughness", "label": "includes" },
+        { "to": "#Creep%20Resistance", "label": "includes" },
+        { "to": "#Corrosion%20Resistance", "label": "includes" },
+        { "to": "#Ultrasonic%20Testing", "label": "includes" },
+        { "to": "#Radiographic%20Testing", "label": "includes" },
+        { "to": "#Dye%20Penetrant%20Testing", "label": "includes" },
+        { "to": "#Metallography", "label": "includes" }
+      ]
+    },
+    {
+      "@id": "#Components%20and%20Applications",
+      "name": "Components and Applications",
+      "description": "Knowledge domain covering components and applications in aerospace metals.",
+      "connections": [
+        { "to": "#Airframe", "label": "includes" },
+        { "to": "#Fuselage%20Skin", "label": "includes" },
+        { "to": "#Wing%20Spar", "label": "includes" },
+        { "to": "#Landing%20Gear", "label": "includes" },
+        { "to": "#Engine%20Turbine%20Disc", "label": "includes" },
+        { "to": "#Turbine%20Blade", "label": "includes" },
+        { "to": "#Engine%20Casing", "label": "includes" },
+        { "to": "#Fasteners", "label": "includes" },
+        { "to": "#Hydraulic%20Tubing", "label": "includes" },
+        { "to": "#Spacecraft%20Structure", "label": "includes" }
+      ]
+    },
+    {
+      "@id": "#Industry%20Organisations",
+      "name": "Industry Organisations",
+      "description": "Knowledge domain covering industry organisations in aerospace metals.",
+      "connections": [
+        { "to": "#Airbus", "label": "includes" },
+        { "to": "#Boeing", "label": "includes" },
+        { "to": "#Rolls-Royce", "label": "includes" },
+        { "to": "#GE%20Aerospace", "label": "includes" },
+        { "to": "#Safran", "label": "includes" },
+        { "to": "#Pratt%20and%20Whitney", "label": "includes" },
+        { "to": "#ATI", "label": "includes" },
+        { "to": "#Carpenter%20Technology", "label": "includes" },
+        { "to": "#Howmet%20Aerospace", "label": "includes" },
+        { "to": "#PCC", "label": "includes" },
+        { "to": "#TIMET", "label": "includes" },
+        { "to": "#Norsk%20Titanium", "label": "includes" },
+        { "to": "#Standards%20and%20Qualification", "label": "follows" }
+      ]
+    },
+    {
+      "@id": "#Supply%20Chain%20and%20Sustainability",
+      "name": "Supply Chain and Sustainability",
+      "description": "Knowledge domain covering supply chain and sustainability in aerospace metals.",
+      "connections": [
+        { "to": "#Approved%20Supplier", "label": "includes" },
+        { "to": "#Certificate%20of%20Conformity", "label": "includes" },
+        { "to": "#Buy-to-Fly%20Ratio", "label": "includes" },
+        { "to": "#Closed-Loop%20Recycling", "label": "includes" },
+        { "to": "#Embodied%20Carbon", "label": "includes" },
+        { "to": "#Digital%20Material%20Passport", "label": "includes" }
+      ]
+    },
+    {
+      "@id": "#Aluminium%20Alloys",
+      "name": "Aluminium Alloys",
+      "description": "Light structural alloys widely used for aircraft skins, frames and wing structures.",
+      "connections": [{ "to": "#Fuselage%20Skin", "label": "are used in" }]
+    },
+    {
+      "@id": "#2024%20Aluminium",
+      "name": "2024 Aluminium",
+      "description": "Copper-bearing aluminium alloy used in aircraft structural products.",
+      "connections": [{ "to": "#Aluminium%20Alloys", "label": "is a member of" }]
+    },
+    {
+      "@id": "#7075%20Aluminium",
+      "name": "7075 Aluminium",
+      "description": "High-strength zinc-bearing aluminium alloy used in aerospace structures.",
+      "connections": [
+        { "to": "#Aluminium%20Alloys", "label": "is a member of" },
+        { "to": "#Wing%20Spar", "label": "can be used in" }
+      ]
+    },
+    {
+      "@id": "#7050%20Aluminium",
+      "name": "7050 Aluminium",
+      "description": "High-strength aluminium alloy selected for thick aerospace sections.",
+      "connections": []
+    },
+    {
+      "@id": "#6061%20Aluminium",
+      "name": "6061 Aluminium",
+      "description": "Heat-treatable aluminium alloy used in aerospace and general engineering.",
+      "connections": []
+    },
+    {
+      "@id": "#Aluminium-Lithium%20Alloys",
+      "name": "Aluminium-Lithium Alloys",
+      "description": "Low-density aluminium alloys developed for weight-sensitive structures.",
+      "connections": []
+    },
+    {
+      "@id": "#Titanium%20Alloys",
+      "name": "Titanium Alloys",
+      "description": "High-specific-strength, corrosion-resistant alloys for aircraft and engine hardware.",
+      "connections": []
+    },
+    {
+      "@id": "#Ti-6Al-4V",
+      "name": "Ti-6Al-4V",
+      "description": "Widely used alpha-beta titanium alloy for aerospace components.",
+      "connections": [
+        { "to": "#Titanium%20Alloys", "label": "is a member of" },
+        { "to": "#Airframe", "label": "is used in" }
+      ]
+    },
+    {
+      "@id": "#Ti-6Al-2Sn-4Zr-2Mo",
+      "name": "Ti-6Al-2Sn-4Zr-2Mo",
+      "description": "Near-alpha titanium alloy for elevated-temperature applications.",
+      "connections": []
+    },
+    {
+      "@id": "#Nickel%20Superalloys",
+      "name": "Nickel Superalloys",
+      "description": "Heat-resistant alloys used in hot engine sections.",
+      "connections": [{ "to": "#Turbine%20Blade", "label": "are used in" }]
+    },
+    {
+      "@id": "#Inconel%20718",
+      "name": "Inconel 718",
+      "description": "Nickel-based precipitation-hardened superalloy used in engines and fasteners.",
+      "connections": [
+        { "to": "#Nickel%20Superalloys", "label": "is a member of" },
+        { "to": "#Engine%20Turbine%20Disc", "label": "can be used in" }
+      ]
+    },
+    {
+      "@id": "#Inconel%20625",
+      "name": "Inconel 625",
+      "description": "Nickel alloy noted for corrosion and heat resistance.",
+      "connections": []
+    },
+    {
+      "@id": "#Rene%2041",
+      "name": "Rene 41",
+      "description": "High-temperature nickel alloy used in aerospace hardware.",
+      "connections": []
+    },
+    {
+      "@id": "#Cobalt%20Alloys",
+      "name": "Cobalt Alloys",
+      "description": "Heat- and wear-resistant alloys for selected engine components.",
+      "connections": []
+    },
+    {
+      "@id": "#High-Strength%20Steel",
+      "name": "High-Strength Steel",
+      "description": "Steel grades selected for high-load aerospace parts.",
+      "connections": []
+    },
+    {
+      "@id": "#300M%20Steel",
+      "name": "300M Steel",
+      "description": "Ultra-high-strength low-alloy steel associated with landing gear.",
+      "connections": [
+        { "to": "#High-Strength%20Steel", "label": "is a member of" },
+        { "to": "#Landing%20Gear", "label": "can be used in" }
+      ]
+    },
+    {
+      "@id": "#17-4PH%20Stainless%20Steel",
+      "name": "17-4PH Stainless Steel",
+      "description": "Precipitation-hardening stainless steel for high-strength corrosion-resistant parts.",
+      "connections": []
+    },
+    {
+      "@id": "#Magnesium%20Alloys",
+      "name": "Magnesium Alloys",
+      "description": "Low-density alloys used in selected aerospace castings and housings.",
+      "connections": []
+    },
+    {
+      "@id": "#Copper%20Alloys",
+      "name": "Copper Alloys",
+      "description": "Conductive and wear-resistant alloys used in electrical and mechanical systems.",
+      "connections": []
+    },
+    {
+      "@id": "#Titanium%20Sponge",
+      "name": "Titanium Sponge",
+      "description": "Porous titanium metal used as feedstock for alloy melting.",
+      "connections": [{ "to": "#Vacuum%20Arc%20Remelting", "label": "feeds" }]
+    },
+    {
+      "@id": "#Vacuum-Melted%20Ingot",
+      "name": "Vacuum-Melted Ingot",
+      "description": "Refined alloy ingot made under controlled low-pressure conditions.",
+      "connections": []
+    },
+    {
+      "@id": "#Forging%20Billet",
+      "name": "Forging Billet",
+      "description": "Semi-finished stock prepared for deformation into forgings.",
+      "connections": []
+    },
+    {
+      "@id": "#Plate%20and%20Sheet",
+      "name": "Plate and Sheet",
+      "description": "Flat rolled metal product forms for structures and fabrication.",
+      "connections": []
+    },
+    {
+      "@id": "#Extrusion",
+      "name": "Extrusion",
+      "description": "Long metal section formed by forcing stock through a die.",
+      "connections": []
+    },
+    {
+      "@id": "#Metal%20Powder",
+      "name": "Metal Powder",
+      "description": "Controlled particulate feedstock for powder-based manufacturing.",
+      "connections": []
+    },
+    {
+      "@id": "#Titanium%20Wire",
+      "name": "Titanium Wire",
+      "description": "Metal wire feedstock used in welding and directed-energy deposition.",
+      "connections": []
+    },
+    {
+      "@id": "#Recycled%20Aerospace%20Scrap",
+      "name": "Recycled Aerospace Scrap",
+      "description": "Segregated alloy scrap recovered for qualified recycling routes.",
+      "connections": []
+    },
+    {
+      "@id": "#Vacuum%20Arc%20Remelting",
+      "name": "Vacuum Arc Remelting",
+      "description": "Remelting process used to improve ingot quality and control contamination.",
+      "connections": [{ "to": "#Vacuum-Melted%20Ingot", "label": "produces" }]
+    },
+    {
+      "@id": "#Vacuum%20Induction%20Melting",
+      "name": "Vacuum Induction Melting",
+      "description": "Melting under vacuum for controlled alloy chemistry.",
+      "connections": []
+    },
+    {
+      "@id": "#Electron%20Beam%20Melting",
+      "name": "Electron Beam Melting",
+      "description": "High-energy beam process used for melting or additive manufacturing.",
+      "connections": []
+    },
+    {
+      "@id": "#Open%20Die%20Forging",
+      "name": "Open Die Forging",
+      "description": "Compressive shaping of large workpieces between relatively simple dies.",
+      "connections": []
+    },
+    {
+      "@id": "#Closed%20Die%20Forging",
+      "name": "Closed Die Forging",
+      "description": "Forging into shaped dies to produce near-net components.",
+      "connections": [{ "to": "#Forging%20Billet", "label": "uses" }]
+    },
+    {
+      "@id": "#Investment%20Casting",
+      "name": "Investment Casting",
+      "description": "Precision casting into a ceramic mould made around a sacrificial pattern.",
+      "connections": []
+    },
+    {
+      "@id": "#Isothermal%20Forging",
+      "name": "Isothermal Forging",
+      "description": "Forging with heated dies to improve control of difficult alloys.",
+      "connections": []
+    },
+    {
+      "@id": "#Hot%20Rolling",
+      "name": "Hot Rolling",
+      "description": "Reducing hot metal stock through rolls to form plate or sheet.",
+      "connections": []
+    },
+    {
+      "@id": "#CNC%20Machining",
+      "name": "CNC Machining",
+      "description": "Computer-controlled subtractive machining of precision components.",
+      "connections": [{ "to": "#Forging%20Billet", "label": "can machine" }]
+    },
+    {
+      "@id": "#Chemical%20Milling",
+      "name": "Chemical Milling",
+      "description": "Controlled chemical removal of material from metal surfaces.",
+      "connections": []
+    },
+    {
+      "@id": "#Powder%20Bed%20Fusion",
+      "name": "Powder Bed Fusion",
+      "description": "Additive manufacturing by selectively fusing layers of metal powder.",
+      "connections": [{ "to": "#Metal%20Powder", "label": "uses" }]
+    },
+    {
+      "@id": "#Directed%20Energy%20Deposition",
+      "name": "Directed Energy Deposition",
+      "description": "Additive manufacturing that melts wire or powder as it is deposited.",
+      "connections": [{ "to": "#Titanium%20Wire", "label": "can use" }]
+    },
+    {
+      "@id": "#Hot%20Isostatic%20Pressing",
+      "name": "Hot Isostatic Pressing",
+      "description": "High-temperature pressure treatment to reduce internal porosity.",
+      "connections": [{ "to": "#Investment%20Casting", "label": "can follow" }]
+    },
+    {
+      "@id": "#Solution%20Heat%20Treatment",
+      "name": "Solution Heat Treatment",
+      "description": "Heating to dissolve phases before controlled cooling and ageing.",
+      "connections": [{ "to": "#Precipitation%20Ageing", "label": "can precede" }]
+    },
+    {
+      "@id": "#Precipitation%20Ageing",
+      "name": "Precipitation Ageing",
+      "description": "Thermal treatment to develop strengthening precipitates.",
+      "connections": []
+    },
+    {
+      "@id": "#Anodising",
+      "name": "Anodising",
+      "description": "Electrochemical surface treatment often used on aluminium.",
+      "connections": []
+    },
+    {
+      "@id": "#Shot%20Peening",
+      "name": "Shot Peening",
+      "description": "Controlled surface impact treatment to introduce compressive residual stress.",
+      "connections": []
+    },
+    {
+      "@id": "#Surface%20Coating",
+      "name": "Surface Coating",
+      "description": "Application of protective or functional layers to a component.",
+      "connections": []
+    },
+    {
+      "@id": "#Friction%20Stir%20Welding",
+      "name": "Friction Stir Welding",
+      "description": "Solid-state joining process using a rotating tool.",
+      "connections": []
+    },
+    {
+      "@id": "#Electron%20Beam%20Welding",
+      "name": "Electron Beam Welding",
+      "description": "High-energy beam joining process often performed in vacuum.",
+      "connections": []
+    },
+    {
+      "@id": "#MMPDS-2026",
+      "name": "MMPDS-2026",
+      "description": "Current metallic material design allowables handbook for aerospace applications.",
+      "connections": [
+        { "to": "#A-Basis%20Allowable", "label": "provides" },
+        { "to": "#B-Basis%20Allowable", "label": "provides" }
+      ]
+    },
+    {
+      "@id": "#SAE%20AMS%20Specifications",
+      "name": "SAE AMS Specifications",
+      "description": "Family of aerospace material and process specifications.",
+      "connections": []
+    },
+    {
+      "@id": "#AMS4911",
+      "name": "AMS4911",
+      "description": "Titanium 6Al-4V annealed sheet, strip and plate specification family.",
+      "connections": [{ "to": "#Ti-6Al-4V", "label": "specifies product form for" }]
+    },
+    {
+      "@id": "#AMS2750",
+      "name": "AMS2750",
+      "description": "Aerospace pyrometry requirements for thermal processing equipment.",
+      "connections": []
+    },
+    {
+      "@id": "#AS9100",
+      "name": "AS9100",
+      "description": "Aerospace-sector quality management system requirements.",
+      "connections": []
+    },
+    {
+      "@id": "#Nadcap",
+      "name": "Nadcap",
+      "description": "Industry accreditation programme for aerospace special processes.",
+      "connections": [{ "to": "#Process%20Qualification", "label": "supports" }]
+    },
+    {
+      "@id": "#EN%209100",
+      "name": "EN 9100",
+      "description": "European designation of aerospace quality management requirements.",
+      "connections": []
+    },
+    {
+      "@id": "#EN%2010204",
+      "name": "EN 10204",
+      "description": "Inspection document types for metallic products.",
+      "connections": []
+    },
+    {
+      "@id": "#Material%20Traceability",
+      "name": "Material Traceability",
+      "description": "Documented linkage between raw material batches, processing and finished parts.",
+      "connections": [{ "to": "#Certificate%20of%20Conformity", "label": "supports" }]
+    },
+    {
+      "@id": "#First%20Article%20Inspection",
+      "name": "First Article Inspection",
+      "description": "Documented verification of a first production article against design requirements.",
+      "connections": []
+    },
+    {
+      "@id": "#Process%20Qualification",
+      "name": "Process Qualification",
+      "description": "Evidence that a manufacturing process can meet defined requirements.",
+      "connections": []
+    },
+    {
+      "@id": "#A-Basis%20Allowable",
+      "name": "A-Basis Allowable",
+      "description": "Statistical material design allowable with specified population confidence criteria.",
+      "connections": []
+    },
+    {
+      "@id": "#B-Basis%20Allowable",
+      "name": "B-Basis Allowable",
+      "description": "Statistical material design allowable with specified population confidence criteria.",
+      "connections": []
+    },
+    {
+      "@id": "#Airworthiness",
+      "name": "Airworthiness",
+      "description": "Demonstrated compliance with applicable aircraft safety requirements.",
+      "connections": []
+    },
+    {
+      "@id": "#Tensile%20Strength",
+      "name": "Tensile Strength",
+      "description": "Maximum tensile stress sustained in a test.",
+      "connections": [{ "to": "#Tensile%20Strength", "label": "is a measured property" }]
+    },
+    {
+      "@id": "#Yield%20Strength",
+      "name": "Yield Strength",
+      "description": "Stress associated with onset of specified plastic deformation.",
+      "connections": []
+    },
+    {
+      "@id": "#Fatigue%20Resistance",
+      "name": "Fatigue Resistance",
+      "description": "Resistance to damage under repeated loading.",
+      "connections": []
+    },
+    {
+      "@id": "#Fracture%20Toughness",
+      "name": "Fracture Toughness",
+      "description": "Resistance to propagation of a crack under loading.",
+      "connections": []
+    },
+    {
+      "@id": "#Creep%20Resistance",
+      "name": "Creep Resistance",
+      "description": "Resistance to time-dependent deformation at elevated temperature.",
+      "connections": []
+    },
+    {
+      "@id": "#Corrosion%20Resistance",
+      "name": "Corrosion Resistance",
+      "description": "Ability to withstand chemical or environmental degradation.",
+      "connections": []
+    },
+    {
+      "@id": "#Ultrasonic%20Testing",
+      "name": "Ultrasonic Testing",
+      "description": "Non-destructive examination using high-frequency sound.",
+      "connections": [{ "to": "#Forging%20Billet", "label": "can inspect" }]
+    },
+    {
+      "@id": "#Radiographic%20Testing",
+      "name": "Radiographic Testing",
+      "description": "Non-destructive examination using penetrating radiation.",
+      "connections": []
+    },
+    {
+      "@id": "#Dye%20Penetrant%20Testing",
+      "name": "Dye Penetrant Testing",
+      "description": "Surface-breaking defect inspection using a liquid penetrant.",
+      "connections": []
+    },
+    {
+      "@id": "#Metallography",
+      "name": "Metallography",
+      "description": "Microscopic examination of metal microstructure.",
+      "connections": []
+    },
+    {
+      "@id": "#Airframe",
+      "name": "Airframe",
+      "description": "Aircraft load-bearing structural assembly.",
+      "connections": []
+    },
+    {
+      "@id": "#Fuselage%20Skin",
+      "name": "Fuselage Skin",
+      "description": "Outer structural panels of an aircraft body.",
+      "connections": []
+    },
+    {
+      "@id": "#Wing%20Spar",
+      "name": "Wing Spar",
+      "description": "Principal spanwise load-bearing member in a wing.",
+      "connections": []
+    },
+    {
+      "@id": "#Landing%20Gear",
+      "name": "Landing Gear",
+      "description": "Aircraft system supporting ground operations and landing loads.",
+      "connections": []
+    },
+    {
+      "@id": "#Engine%20Turbine%20Disc",
+      "name": "Engine Turbine Disc",
+      "description": "Rotating engine component carrying turbine blades.",
+      "connections": []
+    },
+    {
+      "@id": "#Turbine%20Blade",
+      "name": "Turbine Blade",
+      "description": "Airfoil component extracting energy from hot gas.",
+      "connections": []
+    },
+    {
+      "@id": "#Engine%20Casing",
+      "name": "Engine Casing",
+      "description": "Structural enclosure surrounding engine stages.",
+      "connections": []
+    },
+    {
+      "@id": "#Fasteners",
+      "name": "Fasteners",
+      "description": "Bolts, rivets and other joining hardware.",
+      "connections": []
+    },
+    {
+      "@id": "#Hydraulic%20Tubing",
+      "name": "Hydraulic Tubing",
+      "description": "Pressure-carrying tubing for aircraft hydraulic systems.",
+      "connections": []
+    },
+    {
+      "@id": "#Spacecraft%20Structure",
+      "name": "Spacecraft Structure",
+      "description": "Structural framework supporting spacecraft loads and equipment.",
+      "connections": []
+    },
+    {
+      "@id": "#Airbus",
+      "name": "Airbus",
+      "description": "Major European aircraft manufacturer and aerospace materials user.",
+      "connections": [{ "to": "#Airframe", "label": "manufactures" }]
+    },
+    {
+      "@id": "#Boeing",
+      "name": "Boeing",
+      "description": "Major US aircraft manufacturer and aerospace materials user.",
+      "connections": [{ "to": "#Airframe", "label": "manufactures" }]
+    },
+    {
+      "@id": "#Rolls-Royce",
+      "name": "Rolls-Royce",
+      "description": "Aerospace engine manufacturer with advanced alloy requirements.",
+      "connections": [{ "to": "#Engine%20Turbine%20Disc", "label": "uses in engines" }]
+    },
+    {
+      "@id": "#GE%20Aerospace",
+      "name": "GE Aerospace",
+      "description": "Aircraft engine manufacturer using high-performance metallic materials.",
+      "connections": []
+    },
+    {
+      "@id": "#Safran",
+      "name": "Safran",
+      "description": "Aerospace propulsion and equipment group.",
+      "connections": []
+    },
+    {
+      "@id": "#Pratt%20and%20Whitney",
+      "name": "Pratt and Whitney",
+      "description": "Aircraft engine manufacturer.",
+      "connections": []
+    },
+    {
+      "@id": "#ATI",
+      "name": "ATI",
+      "description": "Producer of specialty materials including aerospace titanium and nickel alloys.",
+      "connections": [{ "to": "#Titanium%20Alloys", "label": "supplies" }]
+    },
+    {
+      "@id": "#Carpenter%20Technology",
+      "name": "Carpenter Technology",
+      "description": "Producer of specialty alloys and engineered materials.",
+      "connections": []
+    },
+    {
+      "@id": "#Howmet%20Aerospace",
+      "name": "Howmet Aerospace",
+      "description": "Supplier of engineered aerospace components including castings and fasteners.",
+      "connections": []
+    },
+    {
+      "@id": "#PCC",
+      "name": "PCC",
+      "description": "Precision Castparts Corp, supplier of aerospace castings and forgings.",
+      "connections": []
+    },
+    {
+      "@id": "#TIMET",
+      "name": "TIMET",
+      "description": "Titanium Metals Corporation, producer of titanium products.",
+      "connections": []
+    },
+    {
+      "@id": "#Norsk%20Titanium",
+      "name": "Norsk Titanium",
+      "description": "Producer developing additive titanium structural parts.",
+      "connections": [{ "to": "#Directed%20Energy%20Deposition", "label": "develops" }]
+    },
+    {
+      "@id": "#Approved%20Supplier",
+      "name": "Approved Supplier",
+      "description": "Supplier accepted against defined customer qualification requirements.",
+      "connections": []
+    },
+    {
+      "@id": "#Certificate%20of%20Conformity",
+      "name": "Certificate of Conformity",
+      "description": "Statement that a supplied item meets specified requirements.",
+      "connections": []
+    },
+    {
+      "@id": "#Buy-to-Fly%20Ratio",
+      "name": "Buy-to-Fly Ratio",
+      "description": "Ratio of purchased material mass to mass of finished flying component.",
+      "connections": [{ "to": "#CNC%20Machining", "label": "measures material efficiency of" }]
+    },
+    {
+      "@id": "#Closed-Loop%20Recycling",
+      "name": "Closed-Loop Recycling",
+      "description": "Returning segregated manufacturing scrap into controlled material supply.",
+      "connections": [{ "to": "#Recycled%20Aerospace%20Scrap", "label": "uses" }]
+    },
+    {
+      "@id": "#Embodied%20Carbon",
+      "name": "Embodied Carbon",
+      "description": "Greenhouse gas emissions associated with material production and supply.",
+      "connections": []
+    },
+    {
+      "@id": "#Digital%20Material%20Passport",
+      "name": "Digital Material Passport",
+      "description": "Structured record of material identity, provenance and lifecycle data.",
+      "connections": []
+    }
+  ]
+}

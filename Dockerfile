@@ -6,7 +6,7 @@ RUN echo "$VERSION" > /tmp/version.txt
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY index.html app.js model.js style.css /usr/share/nginx/html/
+COPY index.html app.js model.js style.css aerospacemetal.json /usr/share/nginx/html/
 COPY lib/ /usr/share/nginx/html/lib/
 COPY --from=version /tmp/version.txt /usr/share/nginx/html/
 EXPOSE 8080
