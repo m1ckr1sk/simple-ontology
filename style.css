@@ -122,6 +122,16 @@ button:hover {
   padding: calc(0.5rem - 1px);
 }
 
+/* "+ Node" while a file is opening: it stays focusable but does nothing. */
+#btn-add-node[aria-disabled="true"] {
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+#btn-add-node[aria-disabled="true"]:hover {
+  background: #fff;
+}
+
 /* ---------------------------------------------------------------- layout */
 
 #group-layout[hidden],
@@ -624,28 +634,108 @@ body.is-opening * {
   display: none;
 }
 
+/* Task 14: the node's name and description are edited in place. */
 #node-fields {
   margin: 0 0 0.5rem;
 }
 
-#node-fields dt {
+#node-fields label {
+  display: block;
   font-weight: bold;
-  margin-top: 0.5rem;
+  margin-top: 0.75rem;
 }
 
-#node-fields dt:first-child {
+#node-fields > label:first-child {
   margin-top: 0;
 }
 
-/* Names and descriptions from the file, in full: spaces and line breaks
-   as typed, and long words break anywhere rather than widening the panel. */
-#node-fields dd {
-  margin: 0.125rem 0 0;
+#node-name,
+#node-description {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  font: inherit;
+  font-size: 1rem;
+  color: var(--text);
+  background: #fff;
+  border: 1px solid var(--button-border);
+  border-radius: 4px;
+  padding: 0.5rem;
+}
+
+#node-name {
+  min-height: 2.75rem;
+}
+
+/* About 4 lines to start, growing with the text to about 12, then it
+   scrolls. Browsers without field-sizing keep 4 rows and can be resized. */
+#node-description {
+  field-sizing: content;
+  min-height: calc(4lh + 1rem + 2px);
+  max-height: calc(12lh + 1rem + 2px);
+  resize: vertical;
+  overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-#node-description.is-empty,
+#node-name:hover,
+#node-description:hover {
+  border-color: var(--text);
+}
+
+#node-name:focus,
+#node-description:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* A name that can't be used: a thicker red border (padding 1px less, so
+   the box keeps its size), and the error under it starts with a warning
+   sign, so it is not shown by colour alone. */
+#node-name[aria-invalid="true"] {
+  border: 2px solid #cf222e;
+  padding: calc(0.5rem - 1px);
+}
+
+@media (forced-colors: active) {
+  #node-name[aria-invalid="true"] {
+    border-width: 3px;
+    padding: calc(0.5rem - 2px);
+  }
+}
+
+.field-error {
+  margin: 0.25rem 0 0;
+  color: #a40e26;
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+
+.field-error:empty {
+  display: none;
+}
+
+.field-hint {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+#new-node-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+#new-node-heading[hidden],
+#new-node-actions[hidden],
+#node-description-field[hidden],
+#node-connections[hidden] {
+  display: none;
+}
+
 .conn-no-label {
   font-style: italic;
   color: var(--text-secondary);

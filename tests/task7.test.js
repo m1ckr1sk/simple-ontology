@@ -91,22 +91,27 @@ function headerHtml() {
   return m[0];
 }
 
-// Updated in Task 8: Upload joins New. Task 9 adds Download.
-test('T7: the header has exactly three buttons, New, Upload and Download', () => {
+// Updated in Task 8: Upload joins New. Task 9 adds Download. Task 14
+// adds "+ Node" (its own group after the file group).
+test('T7: the header has exactly four buttons, New, Upload, Download and + Node', () => {
   const buttons = [...headerHtml().matchAll(/<button\b[^>]*>/gi)].map(m => m[0]);
-  assert.strictEqual(buttons.length, 3, buttons.join('\n'));
+  assert.strictEqual(buttons.length, 4, buttons.join('\n'));
   assert.match(buttons[0], /\bid="btn-new"/);
   assert.match(buttons[1], /\bid="btn-upload"/);
   assert.match(buttons[2], /\bid="btn-download"/);
+  assert.match(buttons[3], /\bid="btn-add-node"/);
   for (const b of buttons) assert.match(b, /\btype="button"/);
-  // Outside the header, only the changes notice's Close button (Task 8)
-  // and the view controls under the graph (Task 11).
+  // Outside the header, only the changes notice's Close button (Task 8),
+  // the view controls under the graph (Task 11) and the "New node" form's
+  // Add node and Cancel (Task 14).
   const all = [...HTML.matchAll(/<button\b[^>]*>/gi)].map(m => m[0]);
-  assert.strictEqual(all.length, 7, all.join('\n'));
-  assert.match(all[3], /\bid="btn-close-notice"/);
-  assert.match(all[4], /\bid="btn-zoom-out"/);
-  assert.match(all[5], /\bid="btn-zoom-in"/);
-  assert.match(all[6], /\bid="btn-fit"/);
+  assert.strictEqual(all.length, 10, all.join('\n'));
+  assert.match(all[4], /\bid="btn-close-notice"/);
+  assert.match(all[5], /\bid="btn-zoom-out"/);
+  assert.match(all[6], /\bid="btn-zoom-in"/);
+  assert.match(all[7], /\bid="btn-fit"/);
+  assert.match(all[8], /\bid="btn-add-confirm"/);
+  assert.match(all[9], /\bid="btn-add-cancel"/);
 });
 
 test('T7: the page has the required ids', () => {
@@ -126,8 +131,10 @@ function tagWithId(id) {
 test('T7: the message line is the only status region; #graph-live the only other live region', () => {
   assert.match(tagWithId('messages'), /\brole="status"/);
   assert.doesNotMatch(tagWithId('status-line'), /aria-live|role=/);
-  assert.strictEqual([...HTML.matchAll(/\baria-live=/gi)].length, 2);
+  // Task 14: the Name box's error says itself (#node-name-error).
+  assert.strictEqual([...HTML.matchAll(/\baria-live=/gi)].length, 3);
   assert.match(tagWithId('graph-live'), /\baria-live="polite"/);
+  assert.match(tagWithId('node-name-error'), /\baria-live="polite"/);
   assert.strictEqual([...HTML.matchAll(/\brole="status"/gi)].length, 1);
 });
 
@@ -137,7 +144,8 @@ test('T7: no toolbar role and the file name is a labelled text input', () => {
   assert.match(tagWithId('file-name'), /^<input\b/i);
   // Task 8: Upload's hidden file input. Task 9: the editable file name.
   // Task 12: the two layout radios, between them (checked in task12.test.js).
-  const inputs = [...HTML.matchAll(/<input\b[^>]*>/gi)].map(m => m[0]).filter(s => !/type="radio"/.test(s));
+  // Task 14: the panel's Name box, after them (checked in task14.test.js).
+  const inputs = [...HTML.matchAll(/<input\b[^>]*>/gi)].map(m => m[0]).filter(s => !/type="radio"/.test(s) && !/id="node-name"/.test(s));
   assert.strictEqual(inputs.length, 2, inputs.join('\n'));
   assert.match(inputs[0], /\bid="file-input"/);
   assert.match(inputs[0], /\btype="file"/);
@@ -184,9 +192,10 @@ test('T7: the page title and wording', () => {
   assert.strictEqual(btn.text, 'New');
   assert.match(btn.attrs, /\btitle="Start a new, empty ontology"/);
   assert.strictEqual(elementWithId('panel-empty').text, 'Nothing selected.');
-  // Updated in Task 8: the Upload line.
+  // Updated in Task 8: the Upload line. Task 14: the line for starting from scratch.
   assert.strictEqual(elementWithId('graph-empty').text,
-    'No nodes yet Upload a .json file, or drag one onto this page, to open an ontology.');
+    'No nodes yet Upload a .json file, or drag one onto this page, to open an ontology.' +
+    ' To start from scratch, press + Node or double-click here.');
 });
 
 test('T7: app.js never builds HTML from text', () => {

@@ -441,8 +441,9 @@ test('T13 tester: the short phrases, exact', () => {
   assert.strictEqual(app.selectionNoteText('y'.repeat(40)), 'Selected: ' + 'y'.repeat(40));
   assert.strictEqual(app.selectionNoteText('y'.repeat(41)), 'Selected: ' + 'y'.repeat(40) + '\u2026');
   assert.strictEqual(app.selectionNoteText('a\u202Eb'), 'Selected: ab');
-  assert.strictEqual(app.panelEmptyText(false), 'Nothing selected.');
-  assert.match(app.panelEmptyText(true), /^Nothing selected\. Click a node/);
+  // Updated in Task 14: the empty panel says how to add or edit a node.
+  assert.strictEqual(app.panelEmptyText(false), 'Nothing selected. Press + Node to add a node.');
+  assert.match(app.panelEmptyText(true), /^Nothing selected\. Click a node to see and edit/);
   assert.match(app.panelEmptyText(true), /Tab to the graph.*arrow keys.*Enter/);
 });
 

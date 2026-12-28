@@ -24,6 +24,9 @@
       <input type="file" id="file-input" accept=".json,application/json" hidden aria-label="Choose an ontology file to upload">
       <span id="download-note" hidden></span>
     </div>
+    <div class="toolbar-group" id="group-edit">
+      <button type="button" id="btn-add-node" title="Add a node. You type its name in the panel.">+ Node</button>
+    </div>
     <div class="toolbar-group" id="group-layout" hidden>
       <fieldset id="layout-choice">
         <legend class="visually-hidden">Layout</legend>
@@ -55,12 +58,13 @@
       <div id="graph-empty">
         <p>No nodes yet</p>
         <p class="graph-empty-hint">Upload a .json file, or drag one onto this page, to open an ontology.</p>
+        <p class="graph-empty-hint">To start from scratch, press + Node or double-click here.</p>
       </div>
       <div id="graph-footer">
         <p id="status-line">0 nodes, 0 connections</p>
         <span id="zoom-note"></span>
         <span id="selection-note" hidden></span>
-        <p id="graph-keys">Arrow keys: move between nodes. Enter: select. Escape: clear selection.</p>
+        <p id="graph-keys">Arrow keys: move between nodes. Enter: select. F2: edit the name. Escape: clear selection.</p>
         <div id="view-controls" role="group" aria-label="View" hidden>
           <button type="button" id="btn-zoom-out" class="zoom-button" aria-label="Zoom out" title="Zoom out (&#x2212;)" aria-keyshortcuts="-">&#x2212;</button>
           <button type="button" id="btn-zoom-in" class="zoom-button" aria-label="Zoom in" title="Zoom in (+)" aria-keyshortcuts="Plus =">+</button>
@@ -73,18 +77,30 @@
       <h2 id="panel-heading" tabindex="-1">Details</h2>
       <p id="panel-empty">Nothing selected.</p>
       <div id="node-details" hidden>
-        <dl id="node-fields">
-          <dt>Name</dt>
-          <dd id="node-name" tabindex="-1" dir="auto"></dd>
-          <dt>Description</dt>
-          <dd id="node-description" dir="auto"></dd>
-        </dl>
-        <h3 id="out-heading">Connections from</h3>
-        <ul id="out-list" class="conn-list"></ul>
-        <p id="out-none" class="conn-none" hidden>None.</p>
-        <h3 id="in-heading">Connections to</h3>
-        <ul id="in-list" class="conn-list"></ul>
-        <p id="in-none" class="conn-none" hidden>None.</p>
+        <h3 id="new-node-heading" hidden>New node</h3>
+        <div id="node-fields">
+          <label for="node-name">Name</label>
+          <input type="text" id="node-name" dir="auto" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-describedby="node-name-error node-name-hint">
+          <p id="node-name-error" class="field-error" aria-live="polite"></p>
+          <p id="node-name-hint" class="field-hint">Press Enter to rename. Escape puts back the current name.</p>
+          <div id="new-node-actions" hidden>
+            <button type="button" id="btn-add-confirm">Add node</button>
+            <button type="button" id="btn-add-cancel">Cancel</button>
+          </div>
+          <div id="node-description-field">
+            <label for="node-description">Description</label>
+            <textarea id="node-description" dir="auto" rows="4" aria-describedby="node-description-hint"></textarea>
+            <p id="node-description-hint" class="field-hint">Applied when you leave this box. Enter starts a new line.</p>
+          </div>
+        </div>
+        <div id="node-connections">
+          <h3 id="out-heading">Connections from</h3>
+          <ul id="out-list" class="conn-list"></ul>
+          <p id="out-none" class="conn-none" hidden>None.</p>
+          <h3 id="in-heading">Connections to</h3>
+          <ul id="in-list" class="conn-list"></ul>
+          <p id="in-none" class="conn-none" hidden>None.</p>
+        </div>
       </div>
       <section id="problems" aria-labelledby="problems-heading" hidden>
         <h3 id="problems-heading" tabindex="-1">Connections to missing nodes</h3>

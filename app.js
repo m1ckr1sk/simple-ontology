@@ -1479,8 +1479,8 @@
    * undoMessage(kind, step, before, after) -> the message after undo or
    * redo. kind: 'undo' | 'redo'; step: the { edit, info } from Model.undo
    * or Model.redo (null when there was nothing to do); before and after:
-   * connections to missing nodes before and after. Task 14 adds wording
-   * for its edits.
+   * connections to missing nodes before and after. Task 14 adds adding,
+   * renaming and describing a node.
    */
   function undoMessage(kind, step, before, after) {
     var redo = kind === 'redo';
@@ -1493,6 +1493,12 @@
     } else if (step.edit === 'deleteConnection' && info.connection && typeof info.connection.from === 'string') {
       text = verb + 'removing the connection from ' + quoteName(info.connection.from) + ' to ' +
         quoteName(info.connection.to) + '.';
+    } else if (step.edit === 'addNode' && typeof info.name === 'string') {
+      text = verb + 'adding node ' + quoteName(info.name) + '.';
+    } else if (step.edit === 'renameNode' && typeof info.oldName === 'string' && typeof info.name === 'string') {
+      text = verb + 'renaming ' + quoteName(info.oldName) + ' to ' + quoteName(info.name) + '.';
+    } else if (step.edit === 'setDescription' && typeof info.name === 'string') {
+      text = verb + 'the change to the description of ' + quoteName(info.name) + '.';
     } else {
       text = verb + 'the last change.';
     }
@@ -1541,14 +1547,260 @@
    */
   function undoShortcut(e) {
     try {
+      if (!e || isTextEntry(e.target, false)) return null;
+      return undoKeyKind(e);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  /*
+   * undoKeyKind(e) -> undoShortcut without the text field rule: 'undo',
+   * 'redo' or null wherever the key goes. Task 14's Name and Description
+   * boxes use it for their smart undo (see onKeyDown). Never throws.
+   */
+  function undoKeyKind(e) {
+    try {
       if (!e || !(e.ctrlKey || e.metaKey) || e.altKey) return null;
       if (e.isComposing || e.keyCode === 229) return null;
-      if (isTextEntry(e.target, false)) return null;
       if (!isLetterKey(e, 'z')) return null;
       return e.shiftKey ? 'redo' : 'undo';
     } catch (err) {
       return null;
     }
+  }
+
+  // ------------------------------------------------- editing nodes (Task 14)
+
+  /*
+   * carryName(name, step, kind) -> the name a node has after the step:
+   * an edit or redo of a rename maps its oldName to its new name, an undo
+   * maps the new name back to oldName; any other name, and any other step,
+   * is given back unchanged. Used for the selection, keyboard focus, the
+   * drawn positions (and, later, pins and the panel's connection editing).
+   */
+  function carryName(name, step, kind) {
+    if (typeof name !== 'string' || !step || step.edit !== 'renameNode') return name;
+    var info = step.info || {};
+    if (info.changed === false || typeof info.oldName !== 'string' || typeof info.name !== 'string') return name;
+    if (kind === 'undo') return name === info.name ? info.oldName : name;
+    return name === info.oldName ? info.name : name;
+  }
+
+  /*
+   * startPositions(elements, known, at, centre) -> Map of node id -> { x, y }:
+   * where each node of elements (docToElements) starts before the graph
+   * adjusts after an edit. known: Map of name -> { x, y }, the positions
+   * drawn before (already carried through a rename). A node not in known
+   * starts at `at` when given (where the user double-clicked), else at the
+   * average of its neighbours that have known positions, else at centre;
+   * each such node after the first is moved a little further (a fixed
+   * spiral by its index), so new nodes never start on top of each other.
+   * Pure and deterministic.
+   */
+  var START_SPREAD = 24;
+
+  function startPositions(elements, known, at, centre) {
+    var out = new Map();
+    var nodes = (elements && Array.isArray(elements.nodes)) ? elements.nodes : [];
+    var edges = (elements && Array.isArray(elements.edges)) ? elements.edges : [];
+    var k = known instanceof Map ? known : new Map();
+    var c = (centre && isFinite(centre.x) && isFinite(centre.y)) ? centre : { x: 0, y: 0 };
+    var byId = new Map();
+    nodes.forEach(function (n) {
+      var p = k.get(n.data.name);
+      if (p && isFinite(p.x) && isFinite(p.y)) byId.set(n.data.id, { x: p.x, y: p.y });
+    });
+    var neighbours = new Map(); // id of a new node -> [{ x, y }] of known neighbours
+    edges.forEach(function (e) {
+      var d = e && e.data;
+      if (!d || d.source === d.target) return;
+      [[d.source, d.target], [d.target, d.source]].forEach(function (pair) {
+        if (byId.has(pair[0]) || !byId.has(pair[1])) return;
+        if (!neighbours.has(pair[0])) neighbours.set(pair[0], []);
+        neighbours.get(pair[0]).push(byId.get(pair[1]));
+      });
+    });
+    var added = 0;
+    nodes.forEach(function (n) {
+      var id = n.data.id;
+      if (byId.has(id)) {
+        out.set(id, byId.get(id));
+        return;
+      }
+      var base;
+      if (at && isFinite(at.x) && isFinite(at.y)) {
+        base = at;
+      } else if (neighbours.has(id)) {
+        var list = neighbours.get(id);
+        var sx = 0;
+        var sy = 0;
+        list.forEach(function (p) { sx += p.x; sy += p.y; });
+        base = { x: sx / list.length, y: sy / list.length };
+      } else {
+        base = c;
+      }
+      var r = START_SPREAD * Math.sqrt(added);
+      var a = added * 2.399963; // the golden angle, in radians
+      out.set(id, { x: base.x + r * Math.cos(a), y: base.y + r * Math.sin(a) });
+      added++;
+    });
+    return out;
+  }
+
+  // easeInOut(t) -> eased progress (cubic, slow at both ends), t in 0..1.
+  function easeInOut(t) {
+    var x = typeof t === 'number' && isFinite(t) ? Math.min(1, Math.max(0, t)) : 1;
+    return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  }
+
+  /*
+   * tweenView(from, to, t) -> { zoom, pan } part way (t in 0..1) between
+   * two views. Zoom and pan go in a straight line, so every point of the
+   * graph moves in a straight line on screen from where it was to where
+   * it ends up.
+   */
+  function tweenView(from, to, t) {
+    var x = Math.min(1, Math.max(0, t));
+    function mix(a, b) { return a + (b - a) * x; }
+    return {
+      zoom: mix(from.zoom, to.zoom),
+      pan: { x: mix(from.pan.x, to.pan.x), y: mix(from.pan.y, to.pan.y) }
+    };
+  }
+
+  // inputText(s) -> what a one-line text box shows for s: browsers drop
+  // line breaks from an <input>'s value.
+  function inputText(s) {
+    return String(s).replace(/[\r\n]/g, '');
+  }
+
+  /*
+   * fieldError(error, ownName) -> { code, otherName, message }: the model's
+   * name error (checkNodeName) as the panel shows it beside the Name box.
+   * code: 'blank', 'duplicate', 'unencodable' or 'other'. ownName is the
+   * node being renamed, or null for a new node; it decides the second
+   * sentence.
+   */
+  function fieldError(error, ownName) {
+    var e = error || {};
+    var code = e.code === 'blank-name' ? 'blank'
+      : e.code === 'duplicate-name' ? 'duplicate'
+      : e.code === 'unencodable-name' ? 'unencodable' : 'other';
+    var first;
+    if (code === 'blank') first = 'Type a name. It can\'t be blank or only spaces.';
+    else if (code === 'duplicate') first = 'There is already a node called ' + quoteName(e.otherName) + '. Names must differ by more than capital letters or spaces.';
+    else if (code === 'unencodable') first = 'This name contains a broken character, so it can\'t be saved. Retype the name.';
+    else first = typeof e.message === 'string' ? e.message : 'This name can\'t be used.';
+    var second = typeof ownName === 'string'
+      ? 'Until this is fixed, the node keeps the name ' + quoteName(ownName) + '. Escape puts it back.'
+      : 'The node isn\'t added until the name is fixed. Escape cancels.';
+    return { code: code, otherName: code === 'duplicate' ? e.otherName : null, message: first + ' ' + second };
+  }
+
+  /*
+   * nameFieldError(doc, text, ownName) -> null when text can be used as
+   * the name (of the node ownName, or of a new node when ownName is null),
+   * else fieldError's { code, otherName, message }. Checks as the model
+   * does: the text is trimmed; a node may keep its own name or change only
+   * its case or spacing.
+   */
+  function nameFieldError(doc, text, ownName) {
+    var own = typeof ownName === 'string' ? ownName : null;
+    var typed = typeof text === 'string' ? text : '';
+    var trimmed = typed.trim();
+    if (own !== null && (typed === own || trimmed === own)) return null;
+    var error = own === null ? Model.checkNodeName(doc, trimmed) : Model.checkNodeName(doc, trimmed, own);
+    return error ? fieldError(error, own) : null;
+  }
+
+  /*
+   * addedMessage(name, settled, remaining, blocked, mod) -> the message after
+   * adding a node: 'Added node "Cat". Ctrl+Z undoes this.' When the new
+   * node settles connections to a missing node, or makes other missing
+   * names impossible to create (blocked, as for createdMessage), it says
+   * so and how many connections to missing nodes are left.
+   */
+  function addedMessage(name, settled, remaining, blocked, mod) {
+    var text = 'Added node ' + quoteName(name) + '.';
+    var list = Array.isArray(blocked) ? blocked : [];
+    if (settled > 0) {
+      text += ' ' + (settled === 1
+        ? '1 connection that went to a missing node now goes to it.'
+        : numberFormat.format(settled) + ' connections that went to a missing node now go to it.');
+    }
+    if (list.length === 1) {
+      text += ' ' + quoteName(list[0]) + ' can now only be removed, as a node called ' + quoteName(name) + ' exists.';
+    } else if (list.length > 1) {
+      text += ' ' + numberFormat.format(list.length) + ' other missing names can now only be removed, as they clash with ' +
+        quoteName(name) + '.';
+    }
+    if (settled > 0 || list.length > 0) text += ' ' + remainingSentence(remaining);
+    return text + ' ' + mod + '+Z undoes this.';
+  }
+
+  /*
+   * renamedMessage(info, before, after, mod) -> the message after a rename.
+   * info: renameNode's { oldName, name, updated, settled, merged }; before
+   * and after: connections to missing nodes before and after (the
+   * remaining sentence only when there were or are any).
+   */
+  function renamedMessage(info, before, after, mod) {
+    var i = info || {};
+    var parts = ['Renamed ' + quoteName(i.oldName) + ' to ' + quoteName(i.name) + '.'];
+    if (i.updated > 0) {
+      parts.push(i.updated === 1 ? '1 connection to it was updated.'
+        : numberFormat.format(i.updated) + ' connections to it were updated.');
+    }
+    if (i.settled > 0) {
+      parts.push((i.settled === 1 ? '1 connection that went to a missing node called '
+        : numberFormat.format(i.settled) + ' connections that went to a missing node called ') +
+        quoteName(i.name) + (i.settled === 1 ? ' now goes to it.' : ' now go to it.'));
+    }
+    if (i.merged > 0) {
+      parts.push(i.merged === 1 ? '1 connection became an exact repeat of another and was removed.'
+        : numberFormat.format(i.merged) + ' connections became exact repeats of others and were removed.');
+    }
+    if (before > 0 || after > 0) parts.push(remainingSentence(after));
+    parts.push(mod + '+Z undoes this.');
+    return parts.join(' ');
+  }
+
+  // describedMessage(name, description, mod) -> the message after the
+  // description changed (to description).
+  function describedMessage(name, description, mod) {
+    return (description === '' ? 'Removed the description of ' : 'Changed the description of ') +
+      quoteName(name) + '. ' + mod + '+Z undoes this.';
+  }
+
+  // pendingDroppedMessage(error) -> the message when a new node's form is
+  // left with a name that can't be used (fieldError's error); null for a
+  // blank name (nothing was typed worth mentioning).
+  function pendingDroppedMessage(error) {
+    var e = error || {};
+    if (e.code === 'blank') return null;
+    if (e.code === 'duplicate') return 'No node was added: there is already a node called ' + quoteName(e.otherName) + '.';
+    if (e.code === 'unencodable') return 'No node was added, because the name has a broken character.';
+    return 'No node was added, because the name can\'t be used.';
+  }
+
+  // renameDroppedMessage(oldName, error) -> the message when the panel
+  // moves on while the Name box holds a name that can't be used: the typed
+  // text is dropped.
+  function renameDroppedMessage(oldName, error) {
+    var e = error || {};
+    var start = 'The name of ' + quoteName(oldName) + ' wasn\'t changed';
+    if (e.code === 'duplicate') return start + ': there is already a node called ' + quoteName(e.otherName) + '.';
+    if (e.code === 'blank') return start + ', because the box was left empty.';
+    if (e.code === 'unencodable') return start + ', because the new name has a broken character.';
+    return start + ', because the new name can\'t be used.';
+  }
+
+  // The message when Download waits for the Name box.
+  function nameFirstMessage(ownName) {
+    return typeof ownName === 'string'
+      ? 'Fix the node\'s name first, or press Escape in the Name box to put back ' + quoteName(ownName) + '.'
+      : 'Fix the new node\'s name first, or press Escape to cancel adding it.';
   }
 
   /*
@@ -2219,8 +2471,8 @@
   // panelEmptyText(hasNodes) -> what the panel says with nothing selected.
   function panelEmptyText(hasNodes) {
     return hasNodes
-      ? 'Nothing selected. Click a node to see its details here. With the keyboard, Tab to the graph, use the arrow keys, then press Enter.'
-      : 'Nothing selected.';
+      ? 'Nothing selected. Click a node to see and edit its details here. With the keyboard, Tab to the graph, use the arrow keys, then press Enter.'
+      : 'Nothing selected. Press + Node to add a node.';
   }
 
   /*
@@ -2682,6 +2934,20 @@
         removedMessage: removedMessage,
         undoMessage: undoMessage,
         undoShortcut: undoShortcut,
+        undoKeyKind: undoKeyKind,
+        carryName: carryName,
+        startPositions: startPositions,
+        easeInOut: easeInOut,
+        tweenView: tweenView,
+        inputText: inputText,
+        fieldError: fieldError,
+        nameFieldError: nameFieldError,
+        addedMessage: addedMessage,
+        renamedMessage: renamedMessage,
+        describedMessage: describedMessage,
+        pendingDroppedMessage: pendingDroppedMessage,
+        renameDroppedMessage: renameDroppedMessage,
+        nameFirstMessage: nameFirstMessage,
         focusAfterSettle: focusAfterSettle,
         labelVisibility: labelVisibility,
         zoomNoteText: zoomNoteText,
@@ -2754,7 +3020,12 @@
     // or null). Cleared when a file opens and on New; dropped when the node
     // goes; kept across edits, undo, redo, layout changes and zooming.
     selected: null,
-    focused: null
+    focused: null,
+    // Task 14: the "New node" form while it is open, else null:
+    // { at: { x, y } (graph px, where the user double-clicked) | null,
+    //   returnFocus: the element focus goes back to on Cancel,
+    //   previousSelection: the node selected before, put back on Cancel }.
+    pending: null
   };
 
   var el = {
@@ -2809,7 +3080,18 @@
     outNone: document.getElementById('out-none'),
     inHeading: document.getElementById('in-heading'),
     inList: document.getElementById('in-list'),
-    inNone: document.getElementById('in-none')
+    inNone: document.getElementById('in-none'),
+    // Task 14: adding and editing nodes. (Absent from the older tests'
+    // stand-in pages, so every use checks first.)
+    btnAddNode: document.getElementById('btn-add-node'),
+    newNodeHeading: document.getElementById('new-node-heading'),
+    nodeNameError: document.getElementById('node-name-error'),
+    nodeNameHint: document.getElementById('node-name-hint'),
+    newNodeActions: document.getElementById('new-node-actions'),
+    btnAddConfirm: document.getElementById('btn-add-confirm'),
+    btnAddCancel: document.getElementById('btn-add-cancel'),
+    nodeDescriptionField: document.getElementById('node-description-field'),
+    nodeConnections: document.getElementById('node-connections')
   };
 
   var platformName = typeof navigator === 'undefined' ? '' :
@@ -2966,6 +3248,9 @@
       if (viewShown()) state.viewMoved = true;
       press.moved = true;
       cancelHoverTip();
+      // During the glide after an edit the user's gesture wins: the nodes
+      // still glide, but the view stays where the user puts it.
+      if (animation) animation.viewTo = null;
     });
     // Cytoscape watches its box and fires "resize" when the window, the
     // message line or the changes notice changes its size, and also when
@@ -2986,6 +3271,7 @@
     cy.on('tapstart', onPressStart);
     cy.on('tap', onGraphTap);
     cy.on('tapend', onPressEnd);
+    cy.on('dbltap', onGraphDblTap);
     cy.on('mouseover', onNodeOver);
     cy.on('mouseout', onNodeOut);
     cy.on('viewport', scheduleTipPosition);
@@ -3006,7 +3292,9 @@
     var size = graphSize();
     var d = resizePan(lastSize, size);
     lastSize = size;
-    if (!d || state.drawnKey === null) return; // no change, or still drawing
+    if (!d) return; // Cytoscape also fires "resize" with no change: the glide goes on
+    finishAnimation();
+    if (state.drawnKey === null) return; // still drawing
     if (state.viewMoved) {
       cy.panBy(d);
     } else {
@@ -3049,6 +3337,7 @@
   // file is opening.
   function onFit() {
     if (busyNow || !viewShown()) return;
+    finishAnimation();
     state.viewMoved = false;
     fitGraph();
     applyLabelVisibility();
@@ -3058,6 +3347,7 @@
   // graph area. Nothing happens at a limit or while a file is opening.
   function zoomView(direction) {
     if (busyNow || !viewShown()) return;
+    finishAnimation();
     var next = zoomStep(cy.zoom(), direction, { min: cy.minZoom(), max: cy.maxZoom() });
     if (next === null) return;
     state.viewMoved = true;
@@ -3204,6 +3494,7 @@
   // time is slow for many edges between the same two nodes (about 4 s for
   // 3,000 loops), while a new instance takes a few ms.
   function destroyGraph() {
+    cancelAnimation();
     if (!cy) return;
     var old = cy;
     cy = null;
@@ -3237,14 +3528,36 @@
     });
   }
 
-  // Redraws the graph from doc and arranges it in state.layout, in a new
-  // Cytoscape instance (once the graph has been created, it always exists:
-  // an empty doc gives an empty graph). Task 14 must diff the graph for
-  // edits, keeping element ids, and recreate it only when a file opens or
-  // on New. Throws if the graph library fails; the caller puts things back.
-  // If the user has moved the view, the redrawn graph keeps its zoom and
-  // pan; otherwise it is fitted.
-  function syncGraph(doc) {
+  /*
+   * Redraws the graph from doc and arranges it in state.layout, in a new
+   * Cytoscape instance (once the graph has been created, it always exists:
+   * an empty doc gives an empty graph). Throws if the graph library fails;
+   * the caller puts things back. If the user has moved the view, the
+   * redrawn graph keeps its zoom and pan; otherwise it is fitted.
+   *
+   * Task 14 keeps recreating the instance for every edit rather than
+   * changing the elements of the old one: edge ids contain names, so a
+   * rename would change many elements anyway, and removing many edges from
+   * an instance is slow (see destroyGraph). After an edit (adjust given,
+   * only from commitHistory) the new instance starts where the old one
+   * left off and glides to the new arrangement:
+   *   adjust: { renamed: { from, to } | null, at: { x, y } | null,
+   *             reveal: name | null }
+   *   - every node starts at its old position (carried through a rename);
+   *     a new node starts at `at`, else between its neighbours, else at
+   *     the centre of the view (startPositions);
+   *   - Network runs fcose from those positions (randomize: false, still
+   *     seeded); Hierarchy runs dagre as always;
+   *   - the edges are routed once, at the final positions;
+   *   - the view: refitted if the user has not moved it, else kept, and
+   *     panned to show adjust.reveal if that node would be off screen;
+   *   - the nodes and the view are then put back where they were and
+   *     glide to the end over ANIMATE_MS (startAnimation), all in this one
+   *     task, so nothing is painted in between.
+   * Opening, New, layout and Rank by changes, and redraws after a failure,
+   * give no adjust: a fresh, seeded, fitted drawing with no glide.
+   */
+  function syncGraph(doc, adjust) {
     if (doc === state.drawnDoc) return;
     if (doc.nodes.length === 0 && !cy) {
       state.drawnDoc = doc;
@@ -3256,9 +3569,18 @@
     var key = graphKey(elements, state.layout, state.rankLabel);
     if (cy && key === state.drawnKey) {
       // Nothing drawn changes (such as removing a connection to a missing
-      // node, which is not drawn), so the graph is kept as it is.
+      // node, which is not drawn, or a description), so the graph is kept
+      // as it is.
       state.drawnDoc = doc;
       return;
+    }
+    finishAnimation();
+    var adjusting = !!adjust && !!cy && state.drawnKey !== null && elements.nodes.length > 0 && cy.nodes().length > 0;
+    var start = null; // Map of node id -> where it starts gliding from
+    var startView = null;
+    if (adjusting) {
+      startView = captureView();
+      start = startPositions(elements, capturePositions(adjust.renamed), adjust.at, viewCentre());
     }
     // The view to put back. A half-drawn graph (drawnKey null after a
     // failure) has no view worth keeping, so the one saved before stays.
@@ -3272,14 +3594,23 @@
     inBatch(function () {
       // Nodes can't be grabbed, and dragging on one pans the view as on
       // empty space (Cytoscape makes only edges pannable by default).
-      cy.add(elements.nodes.map(function (n) { return Object.assign({ pannable: true }, n); }));
+      cy.add(elements.nodes.map(function (n) {
+        var def = Object.assign({ pannable: true }, n);
+        if (start) {
+          var p = start.get(n.data.id);
+          def.position = { x: p.x, y: p.y };
+        }
+        return def;
+      }));
       cy.add(pulling);
     });
     var edgesDrawn = false;
     if (elements.nodes.length > 0 && network) {
       // Every node takes part, pulled by one edge per connected pair; the
       // gap along an edge leaves room for the widest label. The start is
-      // random, so it is seeded.
+      // random, so it is seeded. After an edit it starts from where the
+      // nodes are (randomize: false), so they move as little as fcose lets
+      // them.
       var networkLayout = Object.assign({}, NETWORK_LAYOUT, {
         idealEdgeLength: labelGap(elements.edges, measureEdgeText),
         // Runs before run() returns, as nothing is animated.
@@ -3289,7 +3620,7 @@
           separateDrawnNodes();
           drawRoutedEdges(elements.edges);
         }
-      });
+      }, adjusting ? { randomize: false } : {});
       withSeededRandom(NETWORK_SEED, function () {
         cy.nodes().union(cy.edges()).layout(networkLayout).run();
       });
@@ -3307,6 +3638,8 @@
       });
       cy.nodes().union(cy.edges('[?rank]')).layout(layout).run();
     }
+    // (Task 19: pinned nodes are put back at their pinned positions here,
+    // before the edges are drawn.)
     if (!edgesDrawn) {
       // The layout did not call stop at once: draw all the edges anyway, in
       // file order, with the stylesheet's shapes.
@@ -3343,10 +3676,176 @@
         pan = { x: size.w / 2 - cx * zoom, y: size.h / 2 - cyy * zoom };
       }
       cy.viewport({ zoom: zoom, pan: pan });
+      // After an edit, a node that would end up off screen (such as one
+      // just added or renamed) is brought into view.
+      if (adjusting && adjust.reveal !== null && adjust.reveal !== undefined) {
+        var shown = nodeElement(adjust.reveal);
+        var d = shown ? panToShow(renderedBox(shown), size, REVEAL_MARGIN) : null;
+        if (d) cy.panBy(d);
+      }
+    } else if (adjust && elements.nodes.length > 0 && elements.nodes.length <= 2 && cy.zoom() > ADJUST_FIT_ZOOM) {
+      // A first or second node added by an edit is not drawn huge.
+      cy.zoom(ADJUST_FIT_ZOOM);
+      cy.center();
     }
+    // Last, so a failure above never leaves a glide running.
+    if (adjusting && animationAllowed()) startAnimation(start, startView);
     state.drawnDoc = doc;
     state.drawnKey = key;
     // renderView then sets the label classes for this zoom.
+  }
+
+  // Every drawn node's name and centre (graph px), with a renamed node
+  // under its new name (renamed: { from, to } or null).
+  function capturePositions(renamed) {
+    var known = new Map();
+    cy.nodes().map(function (n) {
+      var name = n.data('name');
+      if (renamed && name === renamed.from) name = renamed.to;
+      var p = n.position();
+      known.set(name, { x: p.x, y: p.y });
+      return null;
+    });
+    return known;
+  }
+
+  /*
+   * The glide after an edit. ANIMATE_MS long, eased (easeInOut), one step
+   * per animation frame (stepAnimation). Big graphs jump instead: when the
+   * first frame comes more than ANIMATE_SLOW_MS after the glide was set
+   * up, or the gap between the first two frames is longer than that, the
+   * glide ends at once (finishAnimation). Never with reduced motion, in a
+   * hidden tab, or where matchMedia or requestAnimationFrame is missing.
+   * Anything that reads or sets the nodes' positions or the view first
+   * ends a glide (finishAnimation).
+   */
+  var ANIMATE_MS = 300;
+  var ANIMATE_SLOW_MS = 60;
+  var ADJUST_FIT_ZOOM = 1;
+  var animation = null; // { cy, from, to, viewFrom, viewTo, minZoom, frame, created, started, last }
+
+  function animationAllowed() {
+    try {
+      if (typeof window.matchMedia !== 'function' || typeof requestAnimationFrame !== 'function') return false;
+      if (document.hidden) return false;
+      return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // start: Map of node id -> { x, y } where each node starts; startView:
+  // the view before the edit. The nodes are at their final positions and
+  // the view is final when this is called; both are put back to the start
+  // here, in one batch.
+  function startAnimation(start, startView) {
+    var to = new Map();
+    cy.nodes().map(function (n) {
+      var p = n.position();
+      to.set(n.id(), { x: p.x, y: p.y });
+      return null;
+    });
+    var pan = cy.pan();
+    var viewTo = { zoom: cy.zoom(), pan: { x: pan.x, y: pan.y } };
+    var minZoom = cy.minZoom();
+    inBatch(function () {
+      cy.nodes().map(function (n) {
+        var p = start.get(n.id());
+        if (p) n.position({ x: p.x, y: p.y });
+        return null;
+      });
+    });
+    cy.minZoom(Math.min(minZoom, startView.zoom));
+    cy.viewport({ zoom: startView.zoom, pan: { x: startView.pan.x, y: startView.pan.y } });
+    quietWarnings(true);
+    animation = {
+      cy: cy, from: start, to: to,
+      viewFrom: { zoom: startView.zoom, pan: { x: startView.pan.x, y: startView.pan.y } }, viewTo: viewTo,
+      minZoom: minZoom, frame: null, created: clock(), started: null, last: null
+    };
+    animation.frame = requestAnimationFrame(stepAnimation);
+  }
+
+  function stepAnimation() {
+    var a = animation;
+    if (!a) return;
+    a.frame = null;
+    if (a.cy !== cy || !cy) {
+      cancelAnimation();
+      return;
+    }
+    var now = clock();
+    if (a.started === null) {
+      // The first frame: slow to come means a big graph, which jumps.
+      if (now - a.created > ANIMATE_SLOW_MS * 4) {
+        finishAnimation();
+        return;
+      }
+      a.started = now;
+    } else if (a.last === a.started && now - a.last > ANIMATE_SLOW_MS) {
+      finishAnimation();
+      return;
+    }
+    a.last = now;
+    var t = Math.min(1, (now - a.started) / ANIMATE_MS);
+    if (t >= 1) {
+      finishAnimation();
+      return;
+    }
+    var e = easeInOut(t);
+    inBatch(function () {
+      cy.nodes().map(function (n) {
+        var from = a.from.get(n.id());
+        var to = a.to.get(n.id());
+        if (from && to) n.position({ x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e });
+        return null;
+      });
+    });
+    if (a.viewTo) cy.viewport(tweenView(a.viewFrom, a.viewTo, e));
+    a.frame = requestAnimationFrame(stepAnimation);
+  }
+
+  // Ends a glide at once: every node at its final position, the final view
+  // (unless the user has moved it meanwhile), the zoom limits back, and the
+  // labels, highlight widths and tip for that view.
+  function finishAnimation() {
+    var a = animation;
+    if (!a) return;
+    cancelAnimation();
+    if (a.cy !== cy || !cy) return;
+    inBatch(function () {
+      cy.nodes().map(function (n) {
+        var p = a.to.get(n.id());
+        if (p) n.position({ x: p.x, y: p.y });
+        return null;
+      });
+    });
+    if (a.viewTo) cy.viewport({ zoom: a.viewTo.zoom, pan: { x: a.viewTo.pan.x, y: a.viewTo.pan.y } });
+    cy.minZoom(a.minZoom);
+    var z = cy.zoom();
+    if (!a.viewTo && (z < cy.minZoom() || z > cy.maxZoom())) {
+      // The user zoomed out past the restored limit mid-glide.
+      cy.zoom({ level: Math.min(cy.maxZoom(), Math.max(cy.minZoom(), z)), renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
+    }
+    applyLabelVisibility();
+    applyZoomWidths();
+    positionTip();
+  }
+
+  // Stops a glide where it is (the graph is being thrown away).
+  function cancelAnimation() {
+    var a = animation;
+    if (!a) return;
+    animation = null;
+    if (a.frame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(a.frame);
+    quietWarnings(false);
+  }
+
+  // Mid-glide two nodes may pass through each other, and Cytoscape then
+  // warns in the console that an edge between them can't be drawn; that
+  // is expected, so its warnings are off while a glide runs.
+  function quietWarnings(quiet) {
+    if (window.cytoscape && typeof window.cytoscape.warnings === 'function') window.cytoscape.warnings(!quiet);
   }
 
   // ------------------------------------------------------------ selection
@@ -3360,6 +3859,8 @@
   var keyboardMode = false;
   var lastPointerType = 'mouse';
   var pointerDown = false;
+  var pressInGraph = false; // the press now down started on the graph
+  var blurDeferred = false; // a panel box lost focus to that press; the tap applies its typing
 
   function docNow() {
     return Model.currentDoc(state.history);
@@ -3412,6 +3913,7 @@
   var REVEAL_MARGIN = 40;
 
   function revealNode(name, onlyIfHidden, notMoved) {
+    finishAnimation();
     var node = nodeElement(name);
     if (!node || !viewShown()) return;
     var box = renderedBox(node);
@@ -3649,13 +4151,19 @@
     applyHighlight();
   }
 
+  // Typing left in the panel is applied (or dropped, with a message) first.
   function selectNode(name, fromGraph) {
+    if (panelNeedsFlush()) {
+      var f = flushPanel('leave');
+      if (f.renamed) name = carryName(name, { edit: 'renameNode', info: f.renamed }, 'edit');
+    }
     state.selected = name;
     state.focused = name;
     renderSelection(fromGraph);
   }
 
   function clearSelection(fromGraph) {
+    if (panelNeedsFlush()) flushPanel('leave');
     state.selected = null;
     renderSelection(fromGraph);
     announce(SELECTION_CLEARED);
@@ -3695,17 +4203,61 @@
     tapOn(evt && evt.target);
   }
 
+  // Task 14: typing in the panel is applied first (flushPanel). A click
+  // on the canvas does not take focus from the panel's boxes, so this is
+  // where their typing is applied; that may redraw the graph, which must
+  // never happen inside the instance's own tap handler, so it waits for a
+  // microtask. The tapped node is read first and followed through a
+  // rename.
   function tapOn(t) {
     if (busyNow || !viewShown()) return;
-    if (t === cy) {
+    var onCore = t === cy;
+    var name = isNodeTarget(t) ? t.data('name') : null;
+    if (!onCore && name === null) return; // a connection: the release applies the typing (onPointerUp)
+    blurDeferred = false;
+    if (!panelNeedsFlush()) {
+      finishTap(onCore, name);
+      return;
+    }
+    Promise.resolve().then(function () {
+      if (busyNow) return;
+      var f = flushPanel('leave');
+      if (f.renamed) name = carryName(name, { edit: 'renameNode', info: f.renamed }, 'edit');
+      if (!viewShown()) return;
+      finishTap(onCore, name);
+    });
+  }
+
+  function finishTap(onCore, name) {
+    if (onCore) {
       if (state.selected !== null) {
         state.selected = null;
         renderSelection(true);
       }
       return;
     }
-    if (!isNodeTarget(t)) return;
-    selectNode(t.data('name'), true);
+    if (name !== null && nodeElement(name)) selectNode(name, true);
+  }
+
+  // A double-click (or double-tap with a mouse or pen) on empty space
+  // opens the "New node" form, the node to start where it was clicked. A
+  // double-click on a node only selects it (its taps did); on a connection
+  // it does nothing. Touch double-taps are ignored (editing on phones is
+  // not supported). Waits for a microtask, like tapOn, as the form may
+  // apply typing first.
+  function onGraphDblTap(evt) {
+    if (busyNow || lastPointerType === 'touch' || !evt || evt.target !== cy) return;
+    var p = evt.position;
+    var at = (p && isFinite(p.x) && isFinite(p.y)) ? { x: p.x, y: p.y } : null;
+    Promise.resolve().then(function () { onAddNode(at, el.graph); });
+  }
+
+  // The same on the empty graph before there is anything drawn (no
+  // instance, or one with no nodes, where Cytoscape's events are not used).
+  function onGraphDblClick(e) {
+    if (busyNow || viewShown()) return;
+    if ((e && e.pointerType === 'touch') || lastPointerType === 'touch') return;
+    onAddNode(null, el.btnAddNode);
   }
 
   // ------------------------------------------------------------------ tip
@@ -3725,7 +4277,8 @@
   var tip = { name: null, source: null, timer: null, frame: null, hiddenAt: -Infinity, size: null };
 
   function clock() {
-    return Date.now();
+    return (typeof performance !== 'undefined' && performance && typeof performance.now === 'function')
+      ? performance.now() : Date.now();
   }
 
   function showTip(name, source) {
@@ -3780,6 +4333,11 @@
       hideTip();
       return;
     }
+    // Hidden while the graph glides after an edit; placed again after.
+    if (animation) {
+      el.nodeTip.style.visibility = 'hidden';
+      return;
+    }
     var box = renderedBox(node);
     var size = graphSize();
     var out = box.x2 < 0 || box.y2 < 0 || box.x1 > size.w || box.y1 > size.h;
@@ -3832,6 +4390,10 @@
 
   function onPointerDown(e) {
     pointerDown = true;
+    // Task 14: a press on the graph takes focus from a panel box; what was
+    // typed there is applied by the tap (or after a pan), not by the blur
+    // in the middle of the press (see onNameBlur).
+    pressInGraph = !!(e && e.target && el.graph.contains(e.target));
     if (e && typeof e.pointerType === 'string' && e.pointerType !== '') lastPointerType = e.pointerType;
     // A press may start a drag (which pans): no tip waits for it.
     if (tip.timer !== null) clearTimeout(tip.timer);
@@ -3845,6 +4407,17 @@
 
   function onPointerUp() {
     pointerDown = false;
+    if (!blurDeferred) return;
+    // A press on the graph that was not a tap (a pan, or a graph with
+    // nothing drawn): apply as leaving the box would, once Cytoscape has
+    // finished with the release.
+    setTimeout(function () {
+      if (!blurDeferred) return;
+      blurDeferred = false;
+      if (applying > 0 || busyNow) return;
+      applyName('blur');
+      applyDescription();
+    }, 0);
   }
 
   function onPointerMove(e) {
@@ -3881,6 +4454,7 @@
   var ARROW_DIRECTIONS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 
   function moveFocus(direction) {
+    finishAnimation();
     var points = nodePoints();
     var from = state.focused;
     if (from === null || !nodeElement(from)) {
@@ -3896,6 +4470,23 @@
     }
     state.focused = next;
     showFocus();
+  }
+
+  // F2: selects the focused node (if it isn't already) and moves focus to
+  // its Name box with the name selected, ready to type over.
+  function editFocusedName() {
+    var name = state.focused;
+    if (name === null || !nodeElement(name) || !el.nodeName) return;
+    if (state.selected !== name) selectNode(name, true);
+    if (el.nodeDetails.hidden) return;
+    el.nodeName.focus();
+    if (typeof el.nodeName.setSelectionRange === 'function') {
+      try {
+        el.nodeName.setSelectionRange(0, el.nodeName.value.length);
+      } catch (e) {
+        // Focus is enough.
+      }
+    }
   }
 
   function selectFocused() {
@@ -3925,6 +4516,12 @@
     if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
       e.preventDefault(); // Space would scroll the page
       if (!e.repeat) selectFocused();
+      return true;
+    }
+    if (e.key === 'F2') {
+      // Task 14: edit the focused node's name in the panel.
+      e.preventDefault();
+      if (!e.repeat) editFocusedName();
       return true;
     }
     if (e.key === 'Escape') {
@@ -3959,7 +4556,7 @@
    * change came from the graph). (Absent from the older tests' stand-in pages, hence the
    * check.)
    */
-  var panelShown = { built: false, doc: null, selected: null };
+  var panelShown = { built: false, doc: null, selected: null, pending: false, lists: null };
   var panelLinkKeys = new Map(); // node-link button -> its row's key
 
   function clearChildren(node) {
@@ -4027,31 +4624,133 @@
     else node.focus();
   }
 
+  /*
+   * Task 14: the details are a small form. The Name and Description boxes
+   * stay in the page and are never rebuilt; a box is written only when the
+   * node it shows, or the stored value, has changed since the page last
+   * wrote it (nameBox, descBox), so a render never overwrites typing that
+   * hasn't been applied, nor clears an error that is showing. Writing the
+   * name clears its error. While the "New node" form is open
+   * (state.pending) only the Name box shows, with Add node and Cancel.
+   */
+  var nameBox = { written: null, refused: null }; // written: the name last written; refused: text last refused
+  var descBox = { node: null, written: null };     // written: the description last written (line breaks as \n)
+  var nameError = null;                            // fieldError's error while one shows beside the Name box
+  var applying = 0;                                // > 0 while an edit from the panel is being applied
+
+  function setHidden(node, hidden) {
+    if (node && node.hidden !== hidden) node.hidden = hidden;
+  }
+
+  function setText(node, text) {
+    if (node && node.textContent !== text) node.textContent = text;
+  }
+
+  // The form as an edit of an existing node, or as the "New node" form.
+  function showFormMode(isNew) {
+    setHidden(el.newNodeHeading, !isNew);
+    setHidden(el.newNodeActions, !isNew);
+    setHidden(el.nodeDescriptionField, isNew);
+    setHidden(el.nodeConnections, isNew);
+    setText(el.nodeNameHint, isNew ? NEW_NAME_HINT : RENAME_HINT);
+  }
+
+  var RENAME_HINT = 'Press Enter to rename. Escape puts back the current name.';
+  var NEW_NAME_HINT = 'Type a name, then press Enter. Escape cancels.';
+
+  function writeNameBox(text) {
+    el.nodeName.value = text;
+    nameBox.written = text;
+    nameBox.refused = null;
+    clearNameError();
+  }
+
+  function writeDescBox(name, description) {
+    var text = String(description).replace(/\r\n?/g, '\n');
+    el.nodeDescription.value = text;
+    descBox = { node: name, written: text };
+  }
+
+  function showNameError(error) {
+    nameError = error;
+    if (el.nodeNameError) {
+      clearChildren(el.nodeNameError);
+      var sign = document.createElement('span');
+      sign.setAttribute('aria-hidden', 'true');
+      sign.textContent = '\u26A0';
+      el.nodeNameError.appendChild(sign);
+      el.nodeNameError.appendChild(document.createTextNode(' ' + error.message));
+    }
+    setAttr(el.nodeName, 'aria-invalid', 'true');
+  }
+
+  function clearNameError() {
+    nameError = null;
+    if (el.nodeNameError && el.nodeNameError.firstChild) clearChildren(el.nodeNameError);
+    if (el.nodeName) setAttr(el.nodeName, 'aria-invalid', null);
+  }
+
+  // The rows of the connection lists, as a key: the lists are rebuilt only
+  // when it changes, so (for instance) renaming a node leaves its buttons
+  // in place, and a click on one that blurred the Name box still lands.
+  function listsKey(details) {
+    return JSON.stringify([details.from.map(function (c) { return [c.to === details.name, c.to, c.label, c.missing]; }),
+      details.to.map(function (c) { return [c.from === details.name, c.from, c.label]; })]);
+  }
+
   function renderPanel(doc, quiet) {
     if (!el.nodeDetails) return;
-    if (panelShown.built && doc === panelShown.doc && state.selected === panelShown.selected) return;
-    var sameNode = panelShown.built && state.selected !== null && state.selected === panelShown.selected;
-    panelShown = { built: true, doc: doc, selected: state.selected };
+    var pending = state.pending !== null;
+    if (panelShown.built && doc === panelShown.doc && state.selected === panelShown.selected &&
+        pending === panelShown.pending) return;
+    var sameNode = panelShown.built && !pending && state.selected !== null && state.selected === panelShown.selected;
+    var lastLists = panelShown.lists;
+    panelShown = { built: true, doc: doc, selected: state.selected, pending: pending, lists: null };
     var active = document.activeElement;
     var inside = !!active && active !== document.body && el.nodeDetails.contains(active);
     var focusedKey = panelLinkKeys.get(active);
-    panelLinkKeys = new Map();
     el.panelEmpty.textContent = panelEmptyText(doc.nodes.length > 0);
-    clearChildren(el.outList);
-    clearChildren(el.inList);
+    if (pending) {
+      showFormMode(true);
+      el.panelEmpty.hidden = true;
+      el.nodeDetails.hidden = false;
+      return;
+    }
     var details = state.selected === null ? null : Model.nodeDetails(doc, state.selected);
     if (!details) {
+      showFormMode(false);
+      panelLinkKeys = new Map();
+      clearChildren(el.outList);
+      clearChildren(el.inList);
+      nameBox.written = null;
+      descBox = { node: null, written: null };
+      if (el.nodeName && el.nodeName.tagName === 'INPUT') clearNameError();
       el.nodeDetails.hidden = true;
       el.panelEmpty.hidden = false;
       if (inside && el.panelHeading) focusElement(el.panelHeading, quiet);
       return;
     }
-    el.nodeName.textContent = plainText(details.name);
-    var noDescription = isBlank(details.description);
-    el.nodeDescription.textContent = noDescription ? NO_DESCRIPTION : plainText(details.description);
-    el.nodeDescription.className = noDescription ? 'is-empty' : '';
+    showFormMode(false);
+    if (el.nodeName.tagName === 'INPUT') {
+      if (nameBox.written !== details.name) writeNameBox(details.name);
+      if (descBox.node !== details.name || descBox.written !== details.description.replace(/\r\n?/g, '\n')) {
+        writeDescBox(details.name, details.description);
+      }
+    } else {
+      // An older stand-in page, with the name and description as text.
+      el.nodeName.textContent = plainText(details.name);
+      el.nodeDescription.textContent = isBlank(details.description) ? NO_DESCRIPTION : plainText(details.description);
+    }
     setConnHeading(el.outHeading, 'Connections from', details.name);
     setConnHeading(el.inHeading, 'Connections to', details.name);
+    var lists = listsKey(details);
+    panelShown.lists = lists;
+    el.panelEmpty.hidden = true;
+    el.nodeDetails.hidden = false;
+    if (lists === lastLists) return; // the same rows: the buttons stay, and so does focus
+    panelLinkKeys = new Map();
+    clearChildren(el.outList);
+    clearChildren(el.inList);
     var byKey = new Map();
     var out = document.createDocumentFragment();
     details.from.forEach(function (c) {
@@ -4078,12 +4777,347 @@
     });
     el.inList.appendChild(into);
     el.inNone.hidden = details.to.length > 0;
-    el.panelEmpty.hidden = true;
-    el.nodeDetails.hidden = false;
     // Focus moves only when the element it was on has gone.
     if (!inside || el.nodeDetails.contains(active)) return;
     if (sameNode && focusedKey !== undefined && byKey.has(focusedKey)) focusElement(byKey.get(focusedKey), quiet);
     else focusElement(el.nodeName, quiet);
+  }
+
+  // ------------------------------------------------------ editing in the panel
+
+  // True while a panel box holds typing that hasn't been applied (or shows
+  // an error), or the "New node" form is open.
+  function nameDirty() {
+    if (!el.nodeName || el.nodeName.tagName !== 'INPUT' || nameBox.written === null) return false;
+    return el.nodeName.value !== inputText(nameBox.written) || nameError !== null;
+  }
+
+  function descDirty() {
+    if (!el.nodeDescription || el.nodeDescription.tagName !== 'TEXTAREA' || descBox.node === null) return false;
+    return el.nodeDescription.value !== descBox.written;
+  }
+
+  function panelNeedsFlush() {
+    return state.pending !== null || nameDirty() || descDirty();
+  }
+
+  // True when the window has focus: a box losing focus because the user
+  // switched to another window (Alt+Tab) keeps its typing for later.
+  function windowHasFocus() {
+    return typeof document.hasFocus !== 'function' || document.hasFocus();
+  }
+
+  function caretToEnd(box) {
+    if (!box || typeof box.setSelectionRange !== 'function') return;
+    var end = box.value.length;
+    try {
+      box.setSelectionRange(end, end);
+    } catch (e) {
+      // Focus is enough.
+    }
+  }
+
+  // Runs an edit made from the panel; applying it re-renders the page,
+  // which can blur a box, and that must not apply anything again.
+  function asPanelEdit(fn) {
+    applying++;
+    try {
+      return fn();
+    } finally {
+      applying--;
+    }
+  }
+
+  /*
+   * applyName(source) -> { status, info }: applies the text in the Name
+   * box. source: 'enter', 'blur', 'button' (Add node) or 'flush'.
+   * status: 'none' (nothing to do: the stored name is written back),
+   * 'applied' (info: renameNode's or addNode's info), 'refused' (the text
+   * stays, with its error beside the box; nothing else changes), or
+   * 'failed' (the page couldn't be redrawn; commitHistory has put things
+   * back). In the "New node" form a blank name left by blur is quietly
+   * kept.
+   */
+  function applyName(source) {
+    if (!el.nodeName || applying > 0) return { status: 'none' };
+    if (state.pending) return applyPendingName(source);
+    var name = state.selected;
+    if (name === null || nameBox.written === null || Model.findNodeIndex(docNow(), name) === -1) return { status: 'none' };
+    var text = el.nodeName.value;
+    if (text === inputText(name)) {
+      if (nameError) clearNameError();
+      nameBox.refused = null;
+      return { status: 'none' };
+    }
+    // Leaving the box after Enter refused the same text: already shown.
+    if (source === 'blur' && nameError && text === nameBox.refused) return { status: 'refused' };
+    var r = Model.applyEdit(state.history, 'renameNode', name, text);
+    if (!r.ok) {
+      nameBox.refused = text;
+      showNameError(fieldError(r.error, name));
+      return { status: 'refused' };
+    }
+    if (r.history === state.history) {
+      writeNameBox(name);
+      return { status: 'none' };
+    }
+    var c = asPanelEdit(function () {
+      return commitHistory(r.history, { edit: 'renameNode', info: r.info }, 'edit');
+    });
+    if (!c) {
+      // The typed name is kept, to try again (or Escape).
+      if (state.selected === name) el.nodeName.value = text;
+      return { status: 'failed' };
+    }
+    showMessage(renamedMessage(r.info, countRows(c.before), countRows(c.after), MOD) + c.note);
+    return { status: 'applied', info: r.info };
+  }
+
+  function applyPendingName(source) {
+    var p = state.pending;
+    var text = el.nodeName.value;
+    if (source === 'blur' && isBlank(text)) return { status: 'none' };
+    if (source === 'blur' && nameError && text === nameBox.refused) return { status: 'refused' };
+    var doc = docNow();
+    var error = nameFieldError(doc, text, null);
+    var r = error ? null : Model.applyEdit(state.history, 'addNode', text, '');
+    if (r && !r.ok) error = fieldError(r.error, null);
+    if (error) {
+      nameBox.refused = text;
+      showNameError(error);
+      return { status: 'refused' };
+    }
+    clearNameError();
+    nameBox.refused = null;
+    var c = asPanelEdit(function () {
+      return commitHistory(r.history, { edit: 'addNode', info: r.info }, 'edit',
+        { at: p.at, select: r.info.name, pending: null });
+    });
+    if (!c) return { status: 'failed' };
+    showMessage(addedMessage(r.info.name, r.info.settled, countRows(c.after), blockedBy(c), MOD) + c.note);
+    return { status: 'applied', info: r.info };
+  }
+
+  // Missing names that could be created before an edit and now clash
+  // with a node (only "Remove connection" is left for them).
+  function blockedBy(c) {
+    return c.after.filter(function (g) {
+      return !g.canCreate && c.before.some(function (b) { return b.to === g.to && b.canCreate; });
+    }).map(function (g) { return g.to; });
+  }
+
+  // Applies the Description box (on leaving it, or Ctrl/Cmd+Enter).
+  function applyDescription() {
+    if (applying > 0 || !descDirty()) return { status: 'none' };
+    var name = descBox.node;
+    var text = el.nodeDescription.value;
+    if (Model.findNodeIndex(docNow(), name) === -1) return { status: 'none' };
+    var r = Model.applyEdit(state.history, 'setDescription', name, text);
+    if (!r.ok) {
+      showMessage(r.error.message, { error: true });
+      return { status: 'refused' };
+    }
+    if (r.history === state.history) {
+      writeDescBox(name, Model.nodeDetails(docNow(), name).description);
+      return { status: 'none' };
+    }
+    var c = asPanelEdit(function () {
+      return commitHistory(r.history, { edit: 'setDescription', info: r.info }, 'edit');
+    });
+    if (!c) {
+      if (descBox.node === name) el.nodeDescription.value = text;
+      return { status: 'failed' };
+    }
+    showMessage(describedMessage(name, text.replace(/\r\n?/g, '\n'), MOD) + c.note);
+    return { status: 'applied', info: r.info };
+  }
+
+  /*
+   * flushPanel(mode) -> { ok, renamed, message }: applies typing in the
+   * panel that hasn't been applied, before something else happens: a
+   * dirty name, then a dirty description (separate edits). mode:
+   *   'leave' (selecting another node, clicking the graph, + Node, undo
+   *     from outside the boxes): a name that can't be used is dropped,
+   *     with a message; the "New node" form closes, its node added if the
+   *     name is usable, else dropped (with a message if text was typed);
+   *   'download' (Download, Ctrl/Cmd+S): a name that can't be used stays
+   *     with its error and ok is false (message says why); an empty "New
+   *     node" form stays open and doesn't stop the download;
+   *   'close' (the page is closing): only what can be applied is.
+   * renamed: renameNode's info when the flush renamed the node.
+   */
+  function flushPanel(mode) {
+    var result = { ok: true, renamed: null, message: null };
+    if (!el.nodeName || el.nodeName.tagName !== 'INPUT' || applying > 0) return result;
+    if (state.pending) {
+      var text = el.nodeName.value;
+      var error = isBlank(text) ? fieldError({ code: 'blank-name' }, null) : nameFieldError(docNow(), text, null);
+      if (!error) {
+        if (applyPendingName('flush').status === 'failed') result.ok = false;
+      } else if (mode === 'leave') {
+        dropPending(isBlank(text) ? null : pendingDroppedMessage(error));
+      } else if (mode === 'download' && !isBlank(text)) {
+        showNameError(error);
+        nameBox.refused = text;
+        result.ok = false;
+        result.message = nameFirstMessage(null);
+      }
+      return result;
+    }
+    if (nameDirty()) {
+      var owner = state.selected;
+      var a = applyName('flush');
+      if (a.status === 'applied') {
+        result.renamed = a.info;
+      } else if (a.status === 'failed') {
+        result.ok = false;
+      } else if (a.status === 'refused') {
+        if (mode === 'leave') {
+          var dropped = renameDroppedMessage(owner, nameError);
+          writeNameBox(owner);
+          showMessage(dropped, { error: true });
+        } else if (mode === 'download') {
+          result.ok = false;
+          result.message = nameFirstMessage(owner);
+        }
+      }
+    }
+    if (descDirty() && applyDescription().status === 'failed') result.ok = false;
+    return result;
+  }
+
+  /*
+   * The "New node" form. startPending(at, returnFocus) opens it (the
+   * selection is cleared, and put back on Cancel); a second "+ Node" or
+   * double-click while it is open only puts focus back in its Name box (a
+   * double-click moves where the node will start).
+   */
+  function onAddNode(at, returnFocus) {
+    if (busyNow || !el.nodeName || el.nodeName.tagName !== 'INPUT') return;
+    if (state.pending) {
+      if (at) state.pending.at = at;
+      el.nodeName.focus();
+      return;
+    }
+    flushPanel('leave');
+    startPending(at, returnFocus);
+  }
+
+  function onAddNodeClick() {
+    if (busyNow) return; // aria-disabled while a file is opening
+    onAddNode(null, el.btnAddNode);
+  }
+
+  function startPending(at, returnFocus) {
+    state.pending = { at: at || null, returnFocus: returnFocus || null, previousSelection: state.selected };
+    state.selected = null;
+    hideTip();
+    el.nodeName.value = '';
+    nameBox.written = null;
+    nameBox.refused = null;
+    clearNameError();
+    renderSelection(true);
+    el.nodeName.focus();
+  }
+
+  // Closes the form without adding anything; the earlier selection comes
+  // back. message: shown as an error when given.
+  function dropPending(message) {
+    var p = state.pending;
+    if (!p) return;
+    state.pending = null;
+    clearNameError();
+    nameBox.refused = null;
+    el.nodeName.value = '';
+    var back = p.previousSelection;
+    state.selected = (back !== null && Model.findNodeIndex(docNow(), back) !== -1) ? back : null;
+    renderSelection(true);
+    if (message) showMessage(message, { error: true });
+    return p;
+  }
+
+  // Escape or Cancel: closes the form and puts focus back where it was
+  // ("+ Node" or the graph).
+  function cancelPending() {
+    var p = dropPending(null);
+    if (!p) return;
+    var to = p.returnFocus;
+    var usable = to && !to.hidden && (to !== el.graph || el.graph.getAttribute('tabindex') !== null);
+    if (!usable) to = el.btnAddNode;
+    if (to) to.focus();
+  }
+
+  // Escape in the Name box: puts back the stored name (when changed or
+  // showing an error), or cancels the "New node" form. Returns true when
+  // it did something.
+  function onNameEscape() {
+    if (state.pending) {
+      cancelPending();
+      return true;
+    }
+    if (nameBox.written === null || !nameDirty()) return false;
+    writeNameBox(nameBox.written);
+    caretToEnd(el.nodeName);
+    return true;
+  }
+
+  function onNameInput() {
+    // An error shows only once applied; once showing, it follows the text
+    // and goes as soon as the name can be used.
+    if (!nameError) return;
+    var own = state.pending ? null : state.selected;
+    var text = el.nodeName.value;
+    var error = (state.pending && isBlank(text)) ? fieldError({ code: 'blank-name' }, null) : nameFieldError(docNow(), text, own);
+    if (!error) clearNameError();
+    else if (error.message !== nameError.message) showNameError(error);
+  }
+
+  // True when the blur comes from a press on the graph (see onPointerDown).
+  function deferForGraphPress() {
+    if (!pointerDown || !pressInGraph) return false;
+    blurDeferred = true;
+    return true;
+  }
+
+  function onNameBlur(e) {
+    if (!windowHasFocus() || applying > 0 || deferForGraphPress()) return;
+    var to = e && e.relatedTarget;
+    // Moving to the form's own buttons, or to "+ Node" (which only puts
+    // focus back here), applies nothing.
+    if (state.pending && to && (to === el.btnAddConfirm || to === el.btnAddCancel || to === el.btnAddNode)) return;
+    applyName('blur');
+  }
+
+  // Leaving the form's buttons for somewhere outside the form applies the
+  // new node's name as leaving the Name box would.
+  function onPendingButtonBlur(e) {
+    if (!state.pending || !windowHasFocus() || applying > 0 || deferForGraphPress()) return;
+    var to = e && e.relatedTarget;
+    if (to && (to === el.nodeName || to === el.btnAddConfirm || to === el.btnAddCancel || to === el.btnAddNode)) return;
+    applyName('blur');
+  }
+
+  function onDescriptionBlur() {
+    if (!windowHasFocus() || applying > 0 || deferForGraphPress()) return;
+    applyDescription();
+  }
+
+  function onAddConfirm() {
+    if (!state.pending) return;
+    var r = applyName('button');
+    if (r.status === 'applied') {
+      el.nodeName.focus();
+      caretToEnd(el.nodeName);
+    } else if (r.status === 'refused') {
+      el.nodeName.focus();
+    }
+  }
+
+  // Add node and Cancel keep focus in the Name box when pressed with the
+  // mouse (mousedown's default would move focus, and the box's blur would
+  // act first; Safari doesn't focus buttons on click anyway).
+  function keepBoxFocus(e) {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
   }
 
   /*
@@ -4116,6 +5150,8 @@
   // A node's name in the connection lists: selects that node, pans only if
   // it is out of view, and moves focus to the details' name.
   function onNodeLink(name) {
+    var f = flushPanel('leave');
+    if (f.renamed) name = carryName(name, { edit: 'renameNode', info: f.renamed }, 'edit');
     if (Model.findNodeIndex(docNow(), name) === -1) return;
     selectNode(name);
     revealNode(name, true);
@@ -4345,28 +5381,60 @@
   }
 
   /*
-   * commitHistory(history) -> puts history (after an edit, undo or redo) in
-   * place and redraws the page. Returns { before, after }: the missing-name
-   * groups before and after. If the page can't be redrawn, the previous
-   * history is put back and redrawn, focus goes back to the list button
-   * it was on, the message line says so, and it returns null.
+   * commitHistory(history, step, kind, opts) -> puts history (after an
+   * edit, undo or redo) in place and redraws the page, the graph gliding
+   * from where it was (syncGraph's adjust). step: the { edit, info } just
+   * made, undone or redone; kind: 'edit', 'undo' or 'redo'. The selection,
+   * keyboard focus and drawn positions follow a renamed node (carryName).
+   * opts: { at } where a new node starts, { select } a node to select
+   * after it, { pending } the "New node" form to put back if this fails.
+   * Returns { before, after, note }: the missing-name groups before and
+   * after, and a sentence to add to the message. If the page can't be
+   * redrawn, the previous history is put back and redrawn, focus goes back
+   * to the list button it was on, the message line says so, and it
+   * returns null.
    */
-  function commitHistory(history) {
+  function commitHistory(history, step, kind, opts) {
+    var o = opts || {};
     var before = currentGroups();
     var previous = state.history;
     var ranked = state.layout === LAYOUT_HIERARCHY && rankCount(Model.currentDoc(previous), state.rankLabel) > 0;
     var focusedKey = problemButtonKeys.get(document.activeElement);
     var panelFocus = panelFocusNow();
-    var selected = state.selected;
-    var focused = state.focused;
+    var saved = {
+      selected: state.selected, focused: state.focused,
+      pending: Object.prototype.hasOwnProperty.call(o, 'pending') ? state.pending : undefined,
+      panelSelected: panelShown.selected, descNode: descBox.node,
+      form: state.pending, back: state.pending && state.pending.previousSelection
+    };
+    var info = step && step.info;
+    var renamed = null;
+    if (step && step.edit === 'renameNode' && info && info.changed !== false) {
+      renamed = kind === 'undo' ? { from: info.name, to: info.oldName } : { from: info.oldName, to: info.name };
+    }
+    state.selected = carryName(state.selected, step, kind);
+    state.focused = carryName(state.focused, step, kind);
+    panelShown.selected = carryName(panelShown.selected, step, kind);
+    descBox.node = carryName(descBox.node, step, kind);
+    if (saved.form) saved.form.previousSelection = carryName(saved.back, step, kind);
+    if (renamed && tip.name === renamed.from) hideTip();
+    if (typeof o.select === 'string') {
+      state.selected = o.select;
+      state.focused = o.select;
+    }
+    if (Object.prototype.hasOwnProperty.call(o, 'pending')) state.pending = o.pending;
     state.history = history;
     try {
-      render();
+      render({ renamed: renamed, at: o.at || null, reveal: state.selected });
     } catch (e) {
       state.history = previous;
       // render() lets go of a node the new history lacks.
-      state.selected = selected;
-      state.focused = focused;
+      state.selected = saved.selected;
+      state.focused = saved.focused;
+      if (saved.pending !== undefined) state.pending = saved.pending;
+      panelShown.selected = saved.panelSelected;
+      descBox.node = saved.descNode;
+      if (saved.form) saved.form.previousSelection = saved.back;
       var redrawn = redrawRestored();
       problemButtonKeys.forEach(function (key, button) {
         if (key === focusedKey) button.focus();
@@ -4383,42 +5451,47 @@
   // "Create node": one edit that adds the node and settles every
   // connection to it.
   function onCreateNode(to) {
+    flushPanel('leave');
     var r = Model.applyEdit(state.history, 'createMissingTarget', to);
     if (!r.ok) {
       showMessage(r.error.message, { error: true });
       return;
     }
-    var c = commitHistory(r.history);
+    var c = commitHistory(r.history, { edit: 'createMissingTarget', info: r.info }, 'edit');
     if (!c) return;
-    var blocked = c.after.filter(function (g) {
-      return !g.canCreate && c.before.some(function (b) { return b.to === g.to && b.canCreate; });
-    }).map(function (g) { return g.to; });
-    showMessage(createdMessage(to, r.info.settled, countRows(c.after), blocked, MOD) + c.note);
+    showMessage(createdMessage(to, r.info.settled, countRows(c.after), blockedBy(c), MOD) + c.note);
     applyFocus(focusAfterSettle(c.before, { kind: 'create', to: to }, c.after));
   }
 
   // "Remove connection": one edit that removes that connection only. row
   // is the connection's row in its group (index i).
   function onRemoveConnection(to, row, i) {
+    flushPanel('leave');
     var r = Model.applyEdit(state.history, 'deleteConnection', { from: row.from, to: to, label: row.label });
     if (!r.ok) {
       showMessage(r.error.message, { error: true });
       return;
     }
-    var c = commitHistory(r.history);
+    var c = commitHistory(r.history, { edit: 'deleteConnection', info: r.info }, 'edit');
     if (!c) return;
     showMessage(removedMessage(row.from, to, countRows(c.after), MOD) + c.note);
     applyFocus(focusAfterSettle(c.before, { kind: 'remove', to: to, row: i }, c.after));
   }
 
   /*
-   * Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z. When a missing name comes back into
+   * Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z. Typing in the panel is applied first
+   * (flushPanel), except when the keys come from an empty "New node" form
+   * (keepPending), which stays open. When a missing name comes back into
    * the list and focus was in the list (or nowhere), focus goes to the
    * first button of the name that came back. If the focused button went
    * away, focus goes to the list's heading, or to Download when nothing is
-   * left to fix. Otherwise focus stays where it is.
+   * left to fix. A Name or Description box with focus shows the value put
+   * back, the caret at its end; if the node itself went (undoing adding
+   * it), focus goes to "+ Node". Redoing an added node selects it again.
+   * Otherwise focus stays where it is.
    */
-  function onUndoRedo(kind) {
+  function onUndoRedo(kind, keepPending) {
+    if (!keepPending) flushPanel('leave');
     var r = kind === 'redo' ? Model.redo(state.history) : Model.undo(state.history);
     if (!r.step) {
       showMessage(undoMessage(kind, null));
@@ -4427,7 +5500,9 @@
     var active = document.activeElement;
     var nowhere = !active || active === document.body;
     var inList = isInProblems(active);
-    var c = commitHistory(r.history);
+    var inBox = !!active && (active === el.nodeName || active === el.nodeDescription);
+    var select = (!keepPending && kind === 'redo' && r.step.edit === 'addNode' && r.step.info) ? r.step.info.name : undefined;
+    var c = commitHistory(r.history, r.step, kind, { select: select });
     if (!c) return;
     showMessage(undoMessage(kind, r.step, countRows(c.before), countRows(c.after)) + c.note);
     var f = focusAfterSettle(c.before, { kind: kind }, c.after);
@@ -4436,6 +5511,13 @@
     } else if (inList && (c.after.length === 0 || !isInProblems(document.activeElement))) {
       if (c.after.length > 0) focusProblemsHeading();
       else el.btnDownload.focus();
+    } else if (inBox) {
+      if (!el.nodeDetails.hidden && (active === el.nodeName || !el.nodeDescriptionField || !el.nodeDescriptionField.hidden)) {
+        if (document.activeElement !== active) focusElement(active, true);
+        caretToEnd(active);
+      } else if (el.btnAddNode) {
+        el.btnAddNode.focus();
+      }
     }
   }
 
@@ -4464,6 +5546,16 @@
     state.problemsScrollReset = true;
     state.selected = null; // a new file starts with nothing selected
     state.focused = null;
+    // Task 14: an open "New node" form closes, adding nothing, and the
+    // panel's boxes show the new file's nodes.
+    state.pending = null;
+    nameBox.written = null;
+    nameBox.refused = null;
+    descBox = { node: null, written: null };
+    if (el.nodeName && el.nodeName.tagName === 'INPUT') {
+      el.nodeName.value = '';
+      clearNameError();
+    }
     hideTip();
     resetFileNameBox();
     render();
@@ -4476,6 +5568,9 @@
   function setBusy(busy) {
     if (busy === busyNow) return;
     busyNow = busy;
+    // "+ Node" does nothing while a file opens (aria-disabled, not
+    // disabled, so it keeps focus and its tooltip).
+    if (el.btnAddNode) setAttr(el.btnAddNode, 'aria-disabled', busy ? 'true' : null);
     if (busy) {
       el.graphArea.setAttribute('aria-busy', 'true');
       document.body.classList.add('is-opening');
@@ -4800,6 +5895,14 @@
    * as" dialog can't be known.
    */
   function onDownload() {
+    // Typing in the panel is applied first; a name that can't be used
+    // stops the download (Task 14).
+    var flushed = flushPanel('download');
+    if (!flushed.ok) {
+      if (flushed.message) showMessage(flushed.message, { error: true }); // else the redraw failure stays
+      el.nodeName.focus();
+      return;
+    }
     var name = commitFileName(true);
     if (!name.ok) {
       showFileNameError(badNameDownloadMessage(name.error, state.fileName));
@@ -4857,6 +5960,18 @@
       onDownload();
       return;
     }
+    // Task 14: smart undo in the panel's Name and Description boxes. While
+    // a box holds typing that hasn't been applied, the box's own text undo
+    // runs; otherwise the keys undo and redo edits, and the box shows the
+    // value put back.
+    var boxKind = (el.nodeName && (e.target === el.nodeName || e.target === el.nodeDescription)) ? undoKeyKind(e) : null;
+    if (boxKind) {
+      if (e.target === el.nodeName ? (state.pending ? el.nodeName.value !== '' : nameDirty()) : descDirty()) return;
+      e.preventDefault();
+      if (e.repeat || busyNow) return;
+      onUndoRedo(boxKind, !!state.pending);
+      return;
+    }
     var undoKind = undoShortcut(e);
     if (undoKind) {
       e.preventDefault();
@@ -4876,6 +5991,33 @@
       return;
     }
     if (e.target === el.graph && onGraphKey(e)) return;
+    if (el.nodeName && e.target === el.nodeName && !e.isComposing && e.keyCode !== 229 &&
+        !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (e.repeat) return;
+        var applied = applyName('enter');
+        if (applied.status === 'applied' && document.activeElement === el.nodeName) caretToEnd(el.nodeName);
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (onNameEscape()) e.preventDefault();
+        return;
+      }
+    }
+    if (el.nodeDescription && e.target === el.nodeDescription && e.key === 'Enter' && (e.ctrlKey || e.metaKey) &&
+        !e.altKey && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      applyDescription();
+      return;
+    }
+    if (e.key === 'Escape' && state.pending && !e.isComposing && e.keyCode !== 229 && el.nodeDetails &&
+        el.nodeDetails.contains(e.target) && !isTextEntry(e.target, true)) {
+      // Escape on the form's buttons cancels it too.
+      e.preventDefault();
+      cancelPending();
+      return;
+    }
     if (e.key === 'Escape' && state.selected !== null && !busyNow && !e.isComposing && e.keyCode !== 229 &&
         !e.ctrlKey && !e.metaKey && !e.altKey && escapeClearsSelection(e.target)) {
       e.preventDefault();
@@ -5041,8 +6183,9 @@
     if (el.rankLabel.selectedIndex !== at) el.rankLabel.selectedIndex = at;
   }
 
-  // Redraws the page from state. Later tasks add renderToolbar.
-  function render() {
+  // Redraws the page from state. Later tasks add renderToolbar. adjust:
+  // after an edit, how the graph glides from where it was (see syncGraph).
+  function render(adjust) {
     var doc = Model.currentDoc(state.history);
     var missing = Model.findMissingTargets(doc);
     // A selected or focused node that is gone (such as after undo) is let go.
@@ -5057,7 +6200,7 @@
     renderProblems(doc, missing);
     var drawnBefore = cy;
     try {
-      syncGraph(doc);
+      syncGraph(doc, adjust);
     } finally {
       renderView();
       // A new instance has no highlight yet, and the tip follows its node.
@@ -5080,6 +6223,27 @@
   if (el.btnZoomOut) el.btnZoomOut.addEventListener('click', function () { zoomView('out'); });
   if (el.btnZoomIn) el.btnZoomIn.addEventListener('click', function () { zoomView('in'); });
   if (el.btnFit) el.btnFit.addEventListener('click', onFit);
+  // Task 14: adding and editing nodes.
+  if (el.btnAddNode) el.btnAddNode.addEventListener('click', onAddNodeClick);
+  if (el.nodeName && el.nodeName.tagName === 'INPUT') {
+    el.nodeName.addEventListener('input', onNameInput);
+    el.nodeName.addEventListener('blur', onNameBlur);
+    el.nodeDescription.addEventListener('blur', onDescriptionBlur);
+  }
+  if (el.btnAddConfirm) {
+    el.btnAddConfirm.addEventListener('mousedown', keepBoxFocus);
+    el.btnAddConfirm.addEventListener('click', onAddConfirm);
+    el.btnAddConfirm.addEventListener('blur', onPendingButtonBlur);
+    el.btnAddCancel.addEventListener('mousedown', keepBoxFocus);
+    el.btnAddCancel.addEventListener('click', cancelPending);
+    el.btnAddCancel.addEventListener('blur', onPendingButtonBlur);
+  }
+  el.graph.addEventListener('dblclick', onGraphDblClick);
+  // Typing that hasn't been applied is applied when the page closes (Task
+  // 16 will warn about unsaved edits).
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', function () { flushPanel('close'); });
+  }
   if (el.groupLayout) {
     el.layoutHierarchy.addEventListener('change', onArrangeControl);
     el.layoutNetwork.addEventListener('change', onArrangeControl);

@@ -182,9 +182,10 @@ test('T13: wording - focus, selection, edge of the graph, footer note, empty pan
   assert.strictEqual(app.selectionNoteText('Dog'), 'Selected: Dog');
   assert.strictEqual(app.selectionNoteText('x'.repeat(41)), 'Selected: ' + 'x'.repeat(40) + '\u2026');
   assert.strictEqual(app.SELECTION_NOTE_NARROW, ' (details below the graph)');
-  assert.strictEqual(app.panelEmptyText(false), 'Nothing selected.');
+  // Updated in Task 14: the empty panel says how to add or edit a node.
+  assert.strictEqual(app.panelEmptyText(false), 'Nothing selected. Press + Node to add a node.');
   assert.strictEqual(app.panelEmptyText(true),
-    'Nothing selected. Click a node to see its details here. With the keyboard, Tab to the graph, use the arrow keys, then press Enter.');
+    'Nothing selected. Click a node to see and edit its details here. With the keyboard, Tab to the graph, use the arrow keys, then press Enter.');
   assert.strictEqual(app.graphLabel('animals.json', doc, 'hierarchy', 'is a', 'Dog'),
     'Graph of animals.json, arranged as a hierarchy ranked by "is a": 4 nodes, 4 connections. Selected: Dog.');
   assert.strictEqual(app.graphLabel('animals.json', doc, 'hierarchy', 'is a', null),
@@ -261,10 +262,14 @@ test('T13: markup - graph is an application with a key hint, live region, tip an
   assert.ok(area.indexOf('id="node-tip"') < area.indexOf('id="graph-footer"'), 'the tip is outside #graph and the footer');
   const footer = area.match(/<div id="graph-footer">[\s\S]*$/)[0];
   assert.match(footer, /<span id="selection-note" hidden><\/span>/);
-  assert.match(footer, /<p id="graph-keys">Arrow keys: move between nodes\. Enter: select\. Escape: clear selection\.<\/p>/);
+  // Updated in Task 14: F2 edits the name.
+  assert.match(footer, /<p id="graph-keys">Arrow keys: move between nodes\. Enter: select\. F2: edit the name\. Escape: clear selection\.<\/p>/);
   const panel = HTML.match(/<section id="panel"[\s\S]*?<\/main>/)[0];
   assert.match(panel, /<h2 id="panel-heading" tabindex="-1">Details<\/h2>\s*<p id="panel-empty">Nothing selected\.<\/p>\s*<div id="node-details" hidden>/);
-  assert.match(panel, /<dl id="node-fields">\s*<dt>Name<\/dt>\s*<dd id="node-name" tabindex="-1" dir="auto"><\/dd>\s*<dt>Description<\/dt>\s*<dd id="node-description" dir="auto"><\/dd>\s*<\/dl>/);
+  // Updated in Task 14: the name and description are edited in a form
+  // (its details are checked in task14.test.js); the ids stay.
+  assert.match(panel, /<div id="node-fields">\s*<label for="node-name">Name<\/label>\s*<input type="text" id="node-name" dir="auto"[^>]*>/);
+  assert.match(panel, /<label for="node-description">Description<\/label>\s*<textarea id="node-description" dir="auto"[^>]*><\/textarea>/);
   for (const k of ['out', 'in']) {
     assert.match(panel, new RegExp('<h3 id="' + k + '-heading">Connections (from|to)</h3>\\s*<ul id="' + k + '-list" class="conn-list"></ul>\\s*<p id="' + k + '-none" class="conn-none" hidden>None\\.</p>'));
   }
@@ -286,8 +291,11 @@ test('T13: style.css - focus ring on the graph, tip, key hint, cursor on the gra
   assert.match(CSS, /#selection-note\s*\{[^}]*white-space:\s*nowrap;[^}]*text-overflow:\s*ellipsis;/);
   assert.match(CSS, /\.conn-list li\s*\{[^}]*min-height:\s*2\.25rem;/);
   assert.match(CSS, /#panel \.node-link\s*\{[^}]*min-height:\s*2\.25rem;[^}]*border:\s*0;[^}]*background:\s*none;[^}]*color:\s*var\(--focus\);[^}]*text-decoration:\s*underline;/);
-  assert.match(CSS, /#node-fields dd\s*\{[^}]*white-space:\s*pre-wrap;[^}]*overflow-wrap:\s*anywhere;/);
-  assert.match(CSS, /#node-description\.is-empty,\s*\.conn-no-label\s*\{[^}]*font-style:\s*italic;/);
+  // Updated in Task 14: the description is a box that keeps line breaks and
+  // breaks long words; an empty one is just empty (the tip still says "No
+  // description.").
+  assert.match(CSS, /#node-description\s*\{[^}]*white-space:\s*pre-wrap;[^}]*overflow-wrap:\s*anywhere;/);
+  assert.match(CSS, /\.conn-no-label\s*\{[^}]*font-style:\s*italic;/);
 });
 
 test('T13: the panel, tip and live region are written with textContent only', () => {
@@ -367,7 +375,7 @@ function makeDom() {
     'group-layout', 'layout-hierarchy', 'layout-network', 'rank-by', 'rank-label'];
   const tags = { 'file-name': 'input', 'file-input': 'input', 'problems-heading': 'h3', 'problems-list': 'ul', 'zoom-note': 'span',
     'layout-hierarchy': 'input', 'layout-network': 'input', 'rank-by': 'span', 'rank-label': 'select', 'selection-note': 'span',
-    'panel-heading': 'h2', 'panel-empty': 'p', 'node-fields': 'dl', 'node-name': 'dd', 'node-description': 'dd',
+    'panel-heading': 'h2', 'panel-empty': 'p', 'node-fields': 'div', 'node-name': 'input', 'node-description': 'textarea',
     'out-heading': 'h3', 'in-heading': 'h3', 'out-list': 'ul', 'in-list': 'ul', 'out-none': 'p', 'in-none': 'p', 'graph-keys': 'p',
     'node-tip-name': 'p', 'node-tip-desc': 'p', 'node-tip-more': 'p' };
   for (const id of ids) { byId[id] = node(tags[id] || (id.startsWith('btn') ? 'button' : 'div')); byId[id].id = id; }
@@ -646,8 +654,8 @@ test('T13 page: the panel for Dog in animals.json', async () => {
   const p = bootPage();
   await p.open('animals.json', ANIMALS);
   p.tapNode('Dog');
-  assert.strictEqual(p.els['node-name'].textContent, 'Dog');
-  assert.strictEqual(p.els['node-description'].textContent, 'A domesticated animal.');
+  assert.strictEqual(p.els['node-name'].value, 'Dog');
+  assert.strictEqual(p.els['node-description'].value, 'A domesticated animal.');
   assert.strictEqual(p.els['out-heading'].textContent, 'Connections from Dog');
   assert.strictEqual(p.els['in-heading'].textContent, 'Connections to Dog');
   assert.strictEqual(p.els['out-heading'].children[1].tagName, 'BDI');
@@ -673,19 +681,19 @@ test('T13 page: loops, missing targets, no label, an empty description and HTML 
   const p = bootPage();
   await p.open('mixed.json', MIXED_TEXT);
   p.tapNode('Person');
-  assert.strictEqual(p.els['node-description'].textContent, 'A human being.\nSecond line <b>bold</b> <script>alert(1)</script>');
+  assert.strictEqual(p.els['node-description'].value, 'A human being.\nSecond line <b>bold</b> <script>alert(1)</script>');
   assert.deepStrictEqual(p.rows('out-list'), ['knows -> Person (this node)', 'owns -> Dog', 'feeds -> Cat (missing node)', '(no label) -> Dog']);
   assert.deepStrictEqual(p.rows('in-list'), ['Person (this node) knows', 'Dog likes']);
   assert.deepStrictEqual(p.links().map(b => b.getAttribute('aria-label')), ['Select Dog', 'Select Dog', 'Select Dog'], 'no button for a loop or a missing node');
   const noLabel = p.find(p.els['out-list'], e => e.textContent === '(no label)' && e.tagName === 'SPAN');
   assert.match(noLabel.className, /conn-no-label/);
   p.tapNode('Dog');
-  assert.strictEqual(p.els['node-description'].textContent, 'No description.');
-  assert.strictEqual(p.els['node-description'].className, 'is-empty');
+  // Updated in Task 14: an empty description is an empty box.
+  assert.strictEqual(p.els['node-description'].value, '');
   p.tapNode(IMG);
-  assert.strictEqual(p.els['node-name'].textContent, IMG, 'the name in full, as text');
+  assert.strictEqual(p.els['node-name'].value, IMG, 'the name in full, as text');
   assert.strictEqual(p.els['out-heading'].textContent, 'Connections from ' + IMG);
-  assert.strictEqual(p.els['node-description'].textContent, 'x'.repeat(400), 'the description in full');
+  assert.strictEqual(p.els['node-description'].value, 'x'.repeat(400), 'the description in full');
 });
 
 test('T13 page: choosing a name in the lists selects that node, focuses its name, pans only when it is out of view', async () => {
@@ -698,7 +706,7 @@ test('T13 page: choosing a name in the lists selects that node, focuses its name
   animal.focus();
   animal.fire('click');
   assert.strictEqual(inst.classesOf('Animal'), 'sel');
-  assert.strictEqual(p.els['node-name'].textContent, 'Animal');
+  assert.strictEqual(p.els['node-name'].value, 'Animal');
   assert.ok(p.document.activeElement === p.els['node-name']);
   assert.strictEqual(JSON.stringify(inst.cy.pan()), pan, 'on screen: the view stays');
   // Pan Living thing out of view, then choose it.
@@ -727,7 +735,7 @@ test('T13 page: the selection survives redraws, layout switches and undo, and go
   p.els['layout-network'].fire('change');
   await p.settle();
   assert.strictEqual(p.cyNow().classesOf('A'), 'sel');
-  assert.strictEqual(p.els['node-name'].textContent, 'A');
+  assert.strictEqual(p.els['node-name'].value, 'A');
   // Select Ghost, then undo creating it: the selection goes.
   p.tapNode('Ghost');
   p.key('z', { ctrlKey: true });
@@ -748,7 +756,7 @@ test('T13 page: the selection survives redraws, layout switches and undo, and go
   p.els['btn-new'].fire('click');
   await p.settle();
   assert.strictEqual(p.els['node-details'].hidden, true);
-  assert.strictEqual(p.els['panel-empty'].textContent, 'Nothing selected.');
+  assert.strictEqual(p.els['panel-empty'].textContent, 'Nothing selected. Press + Node to add a node.');
   assert.strictEqual(p.els.graph.getAttribute('tabindex'), null, 'no Tab stop without nodes');
   assert.strictEqual(p.els['selection-note'].hidden, true);
 });
@@ -776,7 +784,12 @@ test('T13 page: after an edit, focus stays on the same row of the details; when 
   p.key('z', { ctrlKey: true });
   await p.settle();
   assert.ok(p.document.activeElement === p.els['node-name'], 'the Ghost row went: focus on the name');
-  // Escape with focus in the details clears and moves focus to the heading.
+  // Updated in Task 14: the name is a text box now, which keeps Escape
+  // (it puts back a changed name); Escape from a button in the details
+  // clears and moves focus to the heading.
+  p.key('Escape');
+  assert.strictEqual(p.els['node-details'].hidden, false, 'Escape in the Name box does not clear the selection');
+  p.links()[0].focus();
   p.key('Escape');
   assert.strictEqual(p.els['node-details'].hidden, true);
   assert.ok(p.document.activeElement === p.els['panel-heading']);
@@ -813,7 +826,7 @@ test('T13 page: keys move between nodes only while the graph has focus', async (
   assert.strictEqual(e.defaultPrevented, true);
   assert.strictEqual(inst.classesOf('Animal'), 'focus-ring sel');
   assert.strictEqual(p.live(), 'Selected Animal. Its details are in the panel.');
-  assert.strictEqual(p.els['node-name'].textContent, 'Animal');
+  assert.strictEqual(p.els['node-name'].value, 'Animal');
   assert.ok(p.document.activeElement === p.els.graph, 'focus stays in the graph');
   p.key('ArrowUp');
   assert.strictEqual(p.live(), 'Living thing. Anything that is or was alive. 0 connections from it, 1 to it. Connected to Animal.');
@@ -985,7 +998,7 @@ test('T13 page: start-up and older stand-ins - nothing selected, no tip, graph n
   const p = bootPage();
   assert.strictEqual(p.els.graph.getAttribute('tabindex'), null);
   assert.strictEqual(p.els['node-details'].hidden, true);
-  assert.strictEqual(p.els['panel-empty'].textContent, 'Nothing selected.');
+  assert.strictEqual(p.els['panel-empty'].textContent, 'Nothing selected. Press + Node to add a node.');
   assert.strictEqual(p.tipShown(), null);
   assert.strictEqual(p.live(), '');
 });
@@ -1179,7 +1192,7 @@ test('T13 page: a failed redraw after an edit or during Upload keeps the selecti
   p.key('z', { ctrlKey: true });
   await p.settle();
   assert.match(p.els.messages.textContent, /couldn't|could not/i);
-  assert.strictEqual(p.els['node-name'].textContent, 'Ghost', 'still selected');
+  assert.strictEqual(p.els['node-name'].value, 'Ghost', 'still selected');
   assert.strictEqual(p.els['selection-note'].textContent.indexOf('Selected: Ghost'), 0);
   p.els.graph.focus();
   p.key('ArrowLeft');
@@ -1189,7 +1202,7 @@ test('T13 page: a failed redraw after an edit or during Upload keeps the selecti
   p.log.failLayout = 1;
   await p.open('animals.json', ANIMALS);
   assert.match(p.els.messages.textContent, /animals\.json/);
-  assert.strictEqual(p.els['node-name'].textContent, 'A');
+  assert.strictEqual(p.els['node-name'].value, 'A');
   assert.strictEqual(p.els['node-details'].hidden, false);
 });
 

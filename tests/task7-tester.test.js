@@ -169,8 +169,11 @@ test('T7-tester: controls are New, Upload, Download (+ hidden file input), the f
   // Task 10 adds the problems list's heading (tabindex="-1", focused by script only).
   // Task 11 adds the three view buttons under the graph.
   // Task 12 adds the two layout radios and the Rank by select in the toolbar.
-  // Task 13 adds the panel's heading and the node's name (tabindex="-1", focused by script only).
-  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button', '<button', '<button', '<input', '<input', '<input', '<select', '<input', '<button', 'tabindex=', '<button', '<button', '<button', 'tabindex=', 'tabindex=', 'tabindex=']);
+  // Task 13 adds the panel's heading (tabindex="-1", focused by script only).
+  // Task 14 adds "+ Node" in the toolbar, and in the panel the Name box,
+  // Add node and Cancel, and the Description box (the name is no longer a
+  // tabindex="-1" text).
+  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button', '<button', '<button', '<input', '<button', '<input', '<input', '<select', '<input', '<button', 'tabindex=', '<button', '<button', '<button', 'tabindex=', '<input', '<button', '<button', '<textarea', 'tabindex=']);
   const b = HTML.match(/<button\b([^>]*)>([\s\S]*?)<\/button>/i);
   assert.strictEqual(b[2].trim(), 'New');
   assert.match(b[1], /title="Start a new, empty ontology"/);
@@ -181,7 +184,8 @@ test('T7-tester: controls are New, Upload, Download (+ hidden file input), the f
 test('T7-tester: toolbar has no controls for later tasks (Upload, Download, Node, Undo, Search...)', () => {
   const header = HTML.match(/<header\b[\s\S]*?<\/header>/i)[0];
   // Task 9: Download is now in the toolbar. Task 12: Hierarchy / Network.
-  for (const w of ['+ Node', 'Rearrange', 'Search', 'Undo', 'Redo', 'Fit']) {
+  // Task 14: "+ Node".
+  for (const w of ['Rearrange', 'Search', 'Undo', 'Redo', 'Fit']) {
     assert.ok(!header.includes(w), 'header mentions ' + w);
   }
 });
@@ -203,15 +207,17 @@ test('T7-tester: status line text and not a live region; nothing else is live', 
   assert.strictEqual(strip(innerOf('status-line')), '0 nodes, 0 connections');
   assert.doesNotMatch(tagWithId('status-line')[0], /aria-live|role=|aria-atomic/);
   // Task 13 adds #graph-live (aria-live="polite") for the graph's keyboard focus.
-  assert.strictEqual((HTML.match(/aria-live=|role="(status|alert|log)"/g) || []).length, 3,
-    'only #messages and #graph-live should carry role=status / aria-live');
+  // Task 14 adds #node-name-error (aria-live="polite") beside the Name box.
+  assert.strictEqual((HTML.match(/aria-live=|role="(status|alert|log)"/g) || []).length, 4,
+    'only #messages, #graph-live and #node-name-error should carry role=status / aria-live');
   assert.doesNotMatch(HTML, /role="alert"/);
 });
 
 test('T7-tester: graph area shows "No nodes yet", panel has h2 Details and "Nothing selected."', () => {
-  // Updated in Task 8: the Upload line.
+  // Updated in Task 8: the Upload line. Task 14: the line for starting from scratch.
   assert.strictEqual(strip(innerOf('graph-empty')),
-    'No nodes yet Upload a .json file, or drag one onto this page, to open an ontology.');
+    'No nodes yet Upload a .json file, or drag one onto this page, to open an ontology.' +
+    ' To start from scratch, press + Node or double-click here.');
   assert.doesNotMatch(tagWithId('graph-empty')[0], /\bhidden\b/);
   // Task 10 nests the problems section inside the panel.
   const panel = HTML.match(/<section id="panel"[\s\S]*?<\/main>/)[0];

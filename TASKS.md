@@ -620,7 +620,22 @@ Status: Done
 
 ## Task 14: Add and edit nodes, with undo and redo
 
-Status: Not started
+Status: Done
+
+**Decisions (user, Task 14):**
+
+- **Smart undo in the panel boxes:** in the Name and Description boxes, Ctrl/Cmd+Z runs the box's own text undo while the box holds typing that hasn't been applied. When the box matches the stored value, it undoes the last edit (and Ctrl/Cmd+Shift+Z redoes). The file-name box keeps its old behaviour.
+- **F2:** on the graph, F2 selects the focused node and moves to its Name box with the name selected.
+
+**Decisions (lead, from the designs):**
+
+- **Drawing:** the graph is still recreated for each edit, not diffed. The edge ids contain names, and removing many edges from an instance is slow. The new instance starts at the old positions, carried through a rename, and animates (300 ms) to the final layout with our own frame loop. Opening, New, layout switches and redraws after a failure stay fresh, seeded and fitted, with no animation. There is no animation with reduced motion, or when the first frame is slow (big graphs jump instead).
+- **Network after an edit:** fcose with `randomize: false` from the current positions, all nodes free to move. Hierarchy uses dagre as now.
+- **Names apply on Enter or on leaving the box, never per keystroke.** A refused name keeps the typed text, with the error beside the box (`aria-invalid`, a thicker border, ⚠ and text). The error is rechecked while typing only once it is showing. Escape puts back the stored name.
+- **The description applies on leaving the box.** Enter adds a line, and Escape does nothing special.
+- **New node:** "+ Node" (its own toolbar group, after the file group) or a double-click on empty space opens a "New node" form with Add node and Cancel buttons. Nothing is created until the name is valid. Leaving the form with a blank or invalid name drops it, with a message if text was typed. A double-click starts the node at the click point, and "+ Node" starts it at the view's centre. Touch double-taps are ignored.
+- **Download, Ctrl/Cmd+S and closing the page apply typing that hasn't been applied first.** A name that can't be used stops the download, with a message.
+- **Wording:** the page uses shorter field errors than the model's messages (by error code), and new messages for add, rename, description and their undo or redo.
 
 - **Note from Task 10:** basic Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z already work (`undoShortcut` in `onKeyDown`, ignored in text fields and while composing, once for a held key). Task 14 extends `undoMessage` with wording for its edits and extends the focus handling in `onUndoRedo` (and `focusAfterSettle`) to the panel and graph.
 - **Note from Task 11:** labels hide through the classes `names-hidden` (nodes) and `edge-labels-hidden` (edges), switched by `applyLabelVisibility` only when the zoom crosses a threshold (`labelsHidden` records what the current instance has). When the graph is updated instead of recreated, new elements must be given the current label classes. A redraw keeps the zoom and pan while `state.viewMoved` is set (`state.savedView`).
@@ -636,6 +651,53 @@ Status: Not started
   - A rename carries the node's position, pin and selection over to the new name, using `info.oldName` from `renameNode`.
   - The status line counts update.
 - **UX design:** Yes. **Very small:** No.
+
+**Results (Task 14):**
+
+- `node --test`: 1175 tests, all pass (new: `tests/task14.test.js`, `tests/task14-tester.test.js`).
+- The tester's browser scripts ran in headless Chrome and Edge, both by file:// and over http:
+  - editing: 104 of 105 checks pass (the one fail is the accepted double-click limit below);
+  - glide: 49 of 49 by file://, 45 of 45 over http;
+  - fix-round checks: 34 of 34;
+  - other checks: 11 of 11.
+- Passed:
+  - AC 4, by mouse and by keyboard. One Ctrl+Z reverses all of it, and the file is byte-identical afterwards.
+  - AC 6.
+  - AC 12 for names typed in the panel.
+  - The spec rows "Add a node", "Rename a node" (including case-only renames, settling missing targets, and removing repeats), "Edit a description" and "Undo and redo".
+  - Arranging item 4. The glide takes about 320 ms over 18–19 frames, and no frame moves more than 16% of the way.
+  - Repeatability still holds: the same edits give the same positions, and opening positions match Task 13.
+- Fix round 1:
+  - the glide jumped about 90% of the way in one frame, because a resize with no size change ended it;
+  - refused or unapplied typing was lost when the selection changed from the graph by keyboard or by a click on a connection;
+  - Download went ahead after a failed redraw;
+  - redo inside the New node form selected a node;
+  - the earlier selection was not carried through a rename undo;
+  - the zoom limit was not restored after a user zoom during the glide;
+  - one test could not fail.
+- Code review: nothing to fix after round 1.
+- Speed at 500 nodes (headless Edge, information for Task 23):
+  - rename, undo and add take 1.0–1.3 s, except the file with no "is a" in Hierarchy, at 1.7–2.0 s;
+  - description edits take 0.13 s.
+
+**Known limits:**
+
+- A double-click on empty space while the New node form holds a valid name adds the node but opens no second form.
+- The first node in an empty graph shows at zoom 1.25, not about 1.
+- After a redraw has already failed:
+  - a tap on a node tries the failed change a second time;
+  - a tap on empty space drops the typed text;
+  - Download moves focus to the Name box even when the description was the problem;
+  - the screen-reader announcement after Enter on the graph can use the node's old name.
+- Edits redraw the whole graph, as opening does (see the speed figures above).
+
+**Check by hand:**
+
+- Firefox and Safari, especially Cancel and Download in Safari, where buttons don't take focus when clicked.
+- Input methods that compose text (Enter while composing must not apply), and leaving the window with Alt+Tab while typing.
+- A real page close with typing that hasn't been applied.
+- A screen reader on the field errors and edit messages, real forced-colours mode, and touch double-taps (they should do nothing).
+- Smoothness of the glide on a typical laptop.
 
 ## Task 15: Delete a node
 
