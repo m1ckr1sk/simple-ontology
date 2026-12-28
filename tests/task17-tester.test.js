@@ -292,3 +292,46 @@ test('T17 tester: leaving a changed Label box for its row\'s Edit button keeps f
   assert.ok(p.document.activeElement === editBtnNamed(p, 'Edit the connection "kind of" to Animal'),
     'focus on the row\'s Edit button, not ' + (p.document.activeElement.id || p.document.activeElement.tagName));
 });
+
+// ---------------------------------------------------------------- fix round 1
+
+test('T17 tester: a press on the form\'s buttons, heading or hints keeps focus in the box; a press on a box does not', async () => {
+  const p = await boot();
+  openAdd(p, 'Dog');
+  for (const id of ['conn-form-heading', 'conn-label-hint', 'btn-conn-add', 'btn-conn-cancel']) {
+    const e = E(p, 'conn-form').fire('mousedown', { target: E(p, id) });
+    assert.strictEqual(e.defaultPrevented, true, id);
+  }
+  assert.strictEqual(E(p, 'conn-form').fire('mousedown', { target: E(p, 'conn-target') }).defaultPrevented, false);
+});
+
+test('T17 tester: reviewer repro - delete a connection, open Add, Ctrl+Z in the empty Label box, tap a node: nothing is added', async () => {
+  const p = await boot();
+  p.tapNode('Dog');
+  editBtn(p, 'out-list', 0).fire('click');
+  E(p, 'btn-conn-delete').fire('click');
+  await p.settle();
+  E(p, 'btn-add-conn').fire('click');
+  E(p, 'conn-label').focus();
+  p.key('z', { ctrlKey: true });
+  await p.settle();
+  assert.strictEqual(p.msg(), 'Undid removing the connection from "Dog" to "Animal".');
+  const before = edgeIds(p).slice().sort();
+  p.tapNode('Person');
+  await p.settle();
+  assert.deepStrictEqual(edgeIds(p).slice().sort(), before, 'no connection added');
+  assert.doesNotMatch(p.msg(), /^Added/);
+});
+
+test('T17 tester: moving from an unfinished Add (new name) to Download keeps it and Download says to finish it', async () => {
+  const p = await boot();
+  openAdd(p, 'Dog');
+  typeConn(p, 'x', 'Brandnew');
+  p.leave('conn-target', E(p, 'btn-download'));
+  await p.settle();
+  assert.strictEqual(E(p, 'conn-form').hidden, false, 'not dropped on the way to Download');
+  E(p, 'btn-download').fire('click');
+  await p.settle();
+  assert.strictEqual(p.msg(), 'Finish adding the connection first: press Add node and connection, or press Escape to cancel it.');
+  assert.ok(!p.names().includes('Brandnew'));
+});

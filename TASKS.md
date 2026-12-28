@@ -795,7 +795,7 @@ Status: Done
 
 ## Task 17: Add, edit and delete connections in the panel
 
-Status: In progress
+Status: Done
 
 **Decisions (lead, from the architect and UX designs; the model needs no changes):**
 
@@ -822,6 +822,45 @@ Status: In progress
   - Deleting a connection removes only that connection.
   - A label containing `<script>` shows as text (AC 12, label part).
 - **UX design:** Yes. **Very small:** No.
+
+**Results (Task 17):**
+
+- `node --test`: 1305 tests, all pass (new: `tests/task17.test.js`, `tests/task17-tester.test.js`).
+- The tester's browser scripts (s1–s7, p7, p9, p31b, p8) passed in headless Chrome and Edge, both by file:// and over http, with real mouse and keyboard input. Task 16's script still passes 62 of 62.
+- Passed:
+  - The spec rows "Add a connection" (panel route), "Create while connecting" (one undo removes both), "Edit a connection" (label, reverse going last, target keeping its place) and "Delete a connection".
+  - The connection rules: repeats refused, loops allowed, labels trimmed, blank meaning no label.
+  - AC 12, label part.
+  - Selecting by clicking lines and labels: curved, parallel, two-way and loop edges, at zoom 1, 0.4 and 0.15.
+  - Delete-key routing and the Escape layers.
+  - The layout at 360 and 1280 px with long and right-to-left names, and emulated forced colours.
+- Fix round 1:
+  - undo or redo with the Add form open could later add an unwanted connection, or select the wrong node;
+  - presses on the form's heading, captions or hints counted as leaving it;
+  - keyboard focus was lost after a box applied on blur;
+  - Done or another row's Edit could miss its click when the panel moved;
+  - pressing the same Edit again, or clicking Download with an unfinished Add, dropped typing without the right message;
+  - a failed redraw while adding lost the typed text;
+  - Reverse hid the "dropped" message.
+- Fix round 2 changed tests only: two tests passed even without their fix.
+- Code review: nothing to fix after round 2.
+- Speed at 500 nodes (information for Task 23): a connection edit takes about 0.55–0.85 s, about the same as a node rename.
+- Commit note: the app code was committed mid-round as 1b07304 (work in progress), at the user's request. It already held every round 1 fix. Only the tests changed after it.
+
+**Known limits:**
+
+- After a mouse click on Reverse, focus stays in the box it was in, a side effect of the click fix. Keyboard Enter on Reverse keeps focus on Reverse.
+- Lines show the "grab" cursor, not a pointer.
+- Hint and error text in the connection form can't be selected with the mouse.
+- After Ctrl+S with a valid Add form, only the "Downloaded…" message shows, not "Added…".
+- Undoing a problems-list "Remove connection" switches the panel to that connection's source.
+- An error in a connection box clears on the first keystroke instead of being rechecked as you type.
+- Selecting a loop on a node with more than 200 loops takes about 1 s (the Task 13 stress-file limit).
+
+**Check by hand:**
+
+- Datalist and Enter: in a normal window, open "+ Add connection", type `Pe` in "Connects to", press ArrowDown, then Enter. It should fill in "Person", not create a node "Pe". Headless browsers don't open the list.
+- Firefox and Safari (datalist looks and behaves differently), real forced-colours mode, a screen reader on the form, and touch.
 
 ## Task 18: Draw a connection by dragging from an edge handle
 

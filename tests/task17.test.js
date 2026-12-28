@@ -662,12 +662,21 @@ test('T17 fix: undoing a node delete selects that node, not a held connection; +
   await p.settle();
   assert.strictEqual(p.els['node-name'].value, 'Dog');
   assert.strictEqual(E(p, 'conn-form').hidden, true);
-  // + Node, Ctrl+Z (undoes nothing held), add Cat: the panel shows Cat.
+  // Delete Person's "owns", + Node, Ctrl+Z in the empty Name box (undoing
+  // the delete would select "owns" again), add Cat: the panel shows Cat.
   p.tapNode('Person');
-  editBtn(p, 'out-list', 0).fire('click');
+  editBtn(p, 'out-list', 1).fire('click');
+  E(p, 'btn-conn-delete').fire('click');
+  await p.settle();
   p.els['btn-add-node'].fire('click');
+  assert.ok(p.document.activeElement === p.els['node-name']);
   p.key('z', { ctrlKey: true });
   await p.settle();
+  assert.strictEqual(p.msg(), 'Undid removing the connection from "Person" to "Dog".');
+  // The New node form keeps nothing selected: no node or line is highlighted.
+  assert.deepStrictEqual(p.cyNow().nodes.filter(x => x.classSet.has('sel')).map(x => x.data.name), []);
+  assert.ok(p.cyNow().edges.every(x => !x.classSet.has('csel')));
+  assert.doesNotMatch(p.els.graph.getAttribute('aria-label'), /Selected/);
   p.type('node-name', 'Cat');
   p.key('Enter');
   await p.settle();
@@ -717,7 +726,9 @@ test('T17 fix: the form and Edit buttons keep focus on press (no blur first); Ta
   // Leaving a changed Label for another row's Edit button: focus lands on that row.
   p.type('conn-label', 'kind of');
   const other = editBtn(p, 'out-list', 1);
-  p.leave('conn-label', other);
+  // As in a browser: during the blur nothing has focus yet.
+  p.document.activeElement = p.document.body;
+  E(p, 'conn-label').fire('blur', { relatedTarget: other });
   await p.settle();
   assert.match(p.msg(), /^Changed the label/);
   assert.ok(p.document.activeElement === editBtn(p, 'out-list', 1), 'the owns row\'s Edit button');
@@ -735,7 +746,9 @@ test('T17 fix: leaving the Add form for a row (Shift+Tab) adds, and focus lands 
   openAdd(p, 'Person');
   typeConn(p, 'pal', 'Dog');
   const row = editBtn(p, 'out-list', 1); // owns -> Dog
-  p.leave('conn-label', row);
+  // As in a browser: during the blur nothing has focus yet.
+  p.document.activeElement = p.document.body;
+  E(p, 'conn-label').fire('blur', { relatedTarget: row });
   await p.settle();
   assert.strictEqual(p.msg(), 'Added a connection from "Person" to "Dog" labelled "pal". Ctrl+Z undoes this.');
   assert.ok(p.document.activeElement === editBtn(p, 'out-list', 1), 'the same row\'s rebuilt Edit button');
