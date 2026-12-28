@@ -1458,14 +1458,7 @@
     var text = 'Created node ' + quoteName(name) + '. ' + (settled === 1
       ? '1 connection now goes to it.'
       : numberFormat.format(settled) + ' connections now go to it.');
-    var list = Array.isArray(blocked) ? blocked : [];
-    if (list.length === 1) {
-      text += ' ' + quoteName(list[0]) + ' can now only be removed, as a node called ' + quoteName(name) + ' exists.';
-    } else if (list.length > 1) {
-      text += ' ' + numberFormat.format(list.length) + ' other missing names can now only be removed, as they clash with ' +
-        quoteName(name) + '.';
-    }
-    return text + ' ' + remainingSentence(remaining) + ' ' + mod + '+Z undoes this.';
+    return text + blockedSentence(blocked, name) + ' ' + remainingSentence(remaining) + ' ' + mod + '+Z undoes this.';
   }
 
   // removedMessage(from, to, remaining, mod) -> the message after "Remove
@@ -1519,6 +1512,17 @@
       text = verb + 'the change to the description of ' + quoteName(info.name) + '.';
     } else if (step.edit === 'deleteNode' && typeof info.name === 'string') {
       text = verb + 'deleting node ' + quoteName(info.name) + (info.removed > 0 ? ' and ' + connectionCount(info.removed) : '') + '.';
+    } else if (step.edit === 'addConnection' && info.connection) {
+      text = verb + (typeof info.created === 'string'
+        ? 'adding node ' + quoteName(info.created) + ' and the connection from ' + quoteName(info.connection.from) + ' to it.'
+        : 'adding the connection from ' + quoteName(info.connection.from) + ' to ' + quoteName(info.connection.to) + '.');
+    } else if (step.edit === 'setConnectionLabel' && info.previous) {
+      text = verb + 'the label change on the connection from ' + quoteName(info.previous.from) + ' to ' + quoteName(info.previous.to) + '.';
+    } else if (step.edit === 'reverseConnection' && info.previous) {
+      text = verb + 'reversing the connection between ' + quoteName(info.previous.from) + ' and ' + quoteName(info.previous.to) + '.';
+    } else if (step.edit === 'setConnectionTarget' && info.previous) {
+      text = verb + 'changing where the connection from ' + quoteName(info.previous.from) + ' goes' +
+        (typeof info.created === 'string' ? ', and adding node ' + quoteName(info.created) : '') + '.';
     } else {
       text = verb + 'the last change.';
     }
@@ -1743,19 +1747,14 @@
    */
   function addedMessage(name, settled, remaining, blocked, mod) {
     var text = 'Added node ' + quoteName(name) + '.';
-    var list = Array.isArray(blocked) ? blocked : [];
+    var blockedText = blockedSentence(blocked, name);
     if (settled > 0) {
       text += ' ' + (settled === 1
         ? '1 connection that went to a missing node now goes to it.'
         : numberFormat.format(settled) + ' connections that went to a missing node now go to it.');
     }
-    if (list.length === 1) {
-      text += ' ' + quoteName(list[0]) + ' can now only be removed, as a node called ' + quoteName(name) + ' exists.';
-    } else if (list.length > 1) {
-      text += ' ' + numberFormat.format(list.length) + ' other missing names can now only be removed, as they clash with ' +
-        quoteName(name) + '.';
-    }
-    if (settled > 0 || list.length > 0) text += ' ' + remainingSentence(remaining);
+    text += blockedText;
+    if (settled > 0 || blockedText !== '') text += ' ' + remainingSentence(remaining);
     return text + ' ' + mod + '+Z undoes this.';
   }
 
@@ -1821,6 +1820,212 @@
     return typeof ownName === 'string'
       ? 'Fix the node\'s name first, or press Escape in the Name box to put back ' + quoteName(ownName) + '.'
       : 'Fix the new node\'s name first, or press Escape to cancel adding it.';
+  }
+
+  // ------------------------------------------- editing connections (Task 17)
+
+  /*
+   * carryConnection(ref, step, kind) -> the { from, to, label } ref the
+   * panel holds after the step (null when its connection went): a rename
+   * maps both ends (carryName); a label, target or direction change maps
+   * the connection it changed; redoing an add and undoing a delete give
+   * that connection (so it is selected again); undoing an add and making
+   * or redoing a delete give null for it. A plain add keeps ref (the new
+   * connection is not selected). Any other step gives ref back.
+   */
+  function sameRef(a, b) {
+    return !!a && !!b && a.from === b.from && a.to === b.to && a.label === b.label;
+  }
+
+  function carryConnection(ref, step, kind) {
+    if (!step) return ref;
+    var info = step.info || {};
+    if (info.changed === false) return ref;
+    var undo = kind === 'undo';
+    if (step.edit === 'renameNode') {
+      return ref ? { from: carryName(ref.from, step, kind), to: carryName(ref.to, step, kind), label: ref.label } : ref;
+    }
+    if (step.edit === 'setConnectionLabel' || step.edit === 'setConnectionTarget' || step.edit === 'reverseConnection') {
+      return sameRef(ref, undo ? info.connection : info.previous) ? (undo ? info.previous : info.connection) : ref;
+    }
+    if (step.edit === 'addConnection') {
+      if (undo) return sameRef(ref, info.connection) ? null : ref;
+      return kind === 'redo' ? info.connection : ref;
+    }
+    if (step.edit === 'deleteConnection') {
+      if (undo) return info.connection || ref;
+      return sameRef(ref, info.connection) ? null : ref;
+    }
+    return ref;
+  }
+
+  // resolvesToNode(doc, text) -> true when text names a node as the model
+  // reads a typed target: the exact name, or the same name apart from
+  // capitals and spacing (nameKey).
+  function resolvesToNode(doc, text) {
+    if (typeof text !== 'string') return false;
+    var key = Model.nameKey(text);
+    return doc.nodes.some(function (n) { return n.name === text || (key !== '' && Model.nameKey(n.name) === key); });
+  }
+
+  // ' labelled "is a"' or ' with no label'
+  function labelWords(label) {
+    return label === '' ? ' with no label' : ' labelled ' + quoteName(label);
+  }
+
+  // The sentence after a new node settles other connections to its name.
+  function otherSettledSentence(n, name) {
+    return n === 1
+      ? ' 1 other connection that went to a missing node called ' + quoteName(name) + ' now goes to it.'
+      : ' ' + numberFormat.format(n) + ' other connections that went to a missing node called ' + quoteName(name) + ' now go to it.';
+  }
+
+  // The sentence when a new node leaves other missing names remove-only.
+  function blockedSentence(blocked, name) {
+    var list = Array.isArray(blocked) ? blocked : [];
+    if (list.length === 1) return ' ' + quoteName(list[0]) + ' can now only be removed, as a node called ' + quoteName(name) + ' exists.';
+    if (list.length > 1) {
+      return ' ' + numberFormat.format(list.length) + ' other missing names can now only be removed, as they clash with ' +
+        quoteName(name) + '.';
+    }
+    return '';
+  }
+
+  /*
+   * connAddedMessage(info, before, after, blocked, mod) -> the message
+   * after adding a connection (addConnection's info), creating its target
+   * too when info.created is set. before, after: connections to missing
+   * nodes (said only when the count changed); blocked as for addedMessage.
+   */
+  function connAddedMessage(info, before, after, blocked, mod) {
+    var i = info || {};
+    var c = i.connection || {};
+    if (typeof i.created !== 'string') {
+      return 'Added a connection from ' + quoteName(c.from) + ' to ' + (c.from === c.to ? 'itself' : quoteName(c.to)) +
+        labelWords(c.label) + '. ' + mod + '+Z undoes this.';
+    }
+    var text = 'Added node ' + quoteName(i.created) + ' and a connection from ' + quoteName(c.from) + ' to it' + labelWords(c.label) + '.';
+    if (i.settled > 0) text += otherSettledSentence(i.settled, i.created);
+    text += blockedSentence(blocked, i.created);
+    if (after !== before) text += ' ' + remainingSentence(after);
+    return text + ' ' + mod + (i.settled > 0 ? '+Z undoes all of this.' : '+Z undoes both.');
+  }
+
+  // connLabelMessage(info, mod) -> the message after a label was added,
+  // changed or removed (setConnectionLabel's info).
+  function connLabelMessage(info, mod) {
+    var p = info.previous;
+    var c = info.connection;
+    var conn = 'the connection from ' + quoteName(p.from) + ' to ' + quoteName(p.to);
+    var text = p.label === '' ? 'Labelled ' + conn + ' ' + quoteName(c.label) + '.'
+      : c.label === '' ? 'Removed the label ' + quoteName(p.label) + ' from ' + conn + '.'
+      : 'Changed the label of ' + conn + ' from ' + quoteName(p.label) + ' to ' + quoteName(c.label) + '.';
+    return text + ' ' + mod + '+Z undoes this.';
+  }
+
+  // reversedMessage(info, mod) -> the message after Reverse direction.
+  function reversedMessage(info, mod) {
+    var c = info.connection;
+    return 'Reversed the connection' + (c.label === '' ? '' : ' labelled ' + quoteName(c.label)) + ': it now goes from ' +
+      quoteName(c.from) + ' to ' + quoteName(c.to) + '. ' + mod + '+Z undoes this.';
+  }
+
+  /*
+   * retargetMessage(info, extra, mod) -> the message after the connection
+   * was pointed at another node (setConnectionTarget's info). extra:
+   * { wasMissing (the old target was a missing node), before, after
+   * (connections to missing nodes), blocked, showing (the node the panel
+   * switched to, or null) }.
+   */
+  function retargetMessage(info, extra, mod) {
+    var x = extra || {};
+    var p = info.previous;
+    var old = (x.wasMissing ? 'the missing node ' : '') + quoteName(p.to);
+    var start = 'The connection from ' + quoteName(p.from) + labelWords(p.label) + ' now goes to ';
+    var created = typeof info.created === 'string';
+    var text;
+    if (created) {
+      text = 'Added node ' + quoteName(info.created) + '. ' + start + 'it instead of ' + old + '.';
+      if (info.settled > 0) text += otherSettledSentence(info.settled, info.created);
+      text += blockedSentence(x.blocked, info.created);
+    } else {
+      text = start + quoteName(info.connection.to) + ' instead of ' + old + '.';
+    }
+    if (x.after !== x.before) text += ' ' + remainingSentence(x.after);
+    if (typeof x.showing === 'string') text += ' Now showing ' + quoteName(x.showing) + '.';
+    return text + ' ' + mod + (created ? '+Z undoes both.' : '+Z undoes this.');
+  }
+
+  // connDeletedMessage(ref, before, after, mod) -> the message after
+  // deleting a connection.
+  function connDeletedMessage(ref, before, after, mod) {
+    var text = 'Deleted the connection from ' + quoteName(ref.from) + ' to ' + quoteName(ref.to) + labelWords(ref.label) + '.';
+    if (after !== before) text += ' ' + remainingSentence(after);
+    return text + ' ' + mod + '+Z undoes this.';
+  }
+
+  /*
+   * connFieldError(error, kept) -> { field: 'label' | 'target', message }:
+   * a refused connection edit's error as the connection form shows it,
+   * beside the box the error names. kept: null in the Add form; in the
+   * Edit form { label } or { to }, the stored value the box puts back.
+   */
+  var BROKEN_TARGET = 'This name contains a broken character, so no node can be created with it. Retype the name, or pick a node from the list.';
+
+  function connFieldError(error, kept) {
+    var e = error || {};
+    var k = kept || {};
+    var field = e.field === 'to' ? 'target' : 'label';
+    var text;
+    if (e.code === 'repeat-connection') {
+      text = quoteName(e.from) + ' already has a connection to ' + quoteName(e.to) + (e.label === ''
+        ? ' with no label. Give this one a label' : ' labelled ' + quoteName(e.label) + '. Give this one a different label') +
+        ', or connect to a different node.';
+    } else if (e.code === 'blank-name') {
+      text = typeof k.to === 'string' ? 'Type the name of a node to connect to.'
+        : 'Type the name of a node to connect to, or a new name to create one.';
+    } else if (e.code === 'unencodable-name') {
+      text = BROKEN_TARGET;
+    } else {
+      text = typeof e.message === 'string' ? e.message : 'This connection can\'t be made.';
+    }
+    if (field === 'label' && typeof k.label === 'string') {
+      text += k.label === '' ? ' Until this is fixed, the connection keeps no label. Escape puts it back.'
+        : ' Until this is fixed, the connection keeps the label ' + quoteName(k.label) + '. Escape puts it back.';
+    }
+    if (field === 'target' && typeof k.to === 'string') text += ' Escape puts back ' + quoteName(k.to) + '.';
+    return { field: field, message: text };
+  }
+
+  // reverseError(error) -> the text beside Reverse direction when it is refused.
+  function reverseError(error) {
+    var e = error || {};
+    if (e.code !== 'repeat-connection') return typeof e.message === 'string' ? e.message : 'This connection can\'t be reversed.';
+    return 'Can\'t reverse: ' + quoteName(e.from) + ' already has a connection to ' + quoteName(e.to) + labelWords(e.label) +
+      '. Change this connection\'s label first, or delete one of them.';
+  }
+
+  // editButtonLabel(list, label, other, self) -> the accessible name of a
+  // row's Edit button. list: 'from' (other is the target) or 'to' (other
+  // is the source); self: the connection is a loop.
+  function editButtonLabel(list, label, other, self) {
+    var start = 'Edit the connection ' + (label === '' ? 'with no label' : '"' + displayText(label) + '"');
+    if (self) return start + ' to this node';
+    return start + (list === 'to' ? ' from ' : ' to ') + displayText(other);
+  }
+
+  // connSelectedAnnouncement(ref) -> what #graph-live says when a click on
+  // the graph selects a connection.
+  function connSelectedAnnouncement(ref) {
+    return 'Selected the connection from ' + shortText(ref.from, SPOKEN_TEXT_MAX) + ' to ' + shortText(ref.to, SPOKEN_TEXT_MAX) +
+      (ref.label === '' ? ', with no label' : ', labelled ' + shortText(ref.label, SPOKEN_TEXT_MAX)) + '. Edit it in the panel.';
+  }
+
+  // connNoteText(ref) -> 'Selected: Dog -> Animal (is a)', the footer note
+  // for a selected connection while labels are hidden (each part cut at 40).
+  function connNoteText(ref) {
+    return 'Selected: ' + shortText(ref.from, HEADING_NAME_MAX) + ' -> ' + shortText(ref.to, HEADING_NAME_MAX) +
+      ' (' + (ref.label === '' ? 'no label' : shortText(ref.label, HEADING_NAME_MAX)) + ')';
   }
 
   /*
@@ -2491,7 +2696,7 @@
   // panelEmptyText(hasNodes) -> what the panel says with nothing selected.
   function panelEmptyText(hasNodes) {
     return hasNodes
-      ? 'Nothing selected. Click a node to see and edit its details here. With the keyboard, Tab to the graph, use the arrow keys, then press Enter.'
+      ? 'Nothing selected. Click a node or a connection to see and edit its details here. With the keyboard, Tab to the graph, use the arrow keys, then press Enter.'
       : 'Nothing selected. Press + Node to add a node.';
   }
 
@@ -2735,6 +2940,7 @@
         'text-background-opacity': 1,
         'text-background-padding': EDGE_LABEL_PAD + 'px',
         'text-background-shape': 'roundrectangle',
+        'text-events': 'yes', // Task 17: a click on a label selects its connection
         'overlay-opacity': 0
       }
     },
@@ -2813,6 +3019,17 @@
       style: {
         'width': EDGE_WIDTH,
         'arrow-scale': EDGE_ARROW_SCALE
+      }
+    },
+    {
+      // Task 17: the selected connection, a band around its line (and the
+      // thicker line of the hl rule), not colour alone.
+      selector: 'edge.csel',
+      style: {
+        'underlay-color': '#0b57d0',
+        'underlay-padding': 6,
+        'underlay-opacity': 0.35,
+        'z-index': 20
       }
     },
     {
@@ -2957,6 +3174,18 @@
         undoShortcut: undoShortcut,
         undoKeyKind: undoKeyKind,
         carryName: carryName,
+        carryConnection: carryConnection,
+        resolvesToNode: resolvesToNode,
+        connAddedMessage: connAddedMessage,
+        connLabelMessage: connLabelMessage,
+        reversedMessage: reversedMessage,
+        retargetMessage: retargetMessage,
+        connDeletedMessage: connDeletedMessage,
+        connFieldError: connFieldError,
+        reverseError: reverseError,
+        editButtonLabel: editButtonLabel,
+        connSelectedAnnouncement: connSelectedAnnouncement,
+        connNoteText: connNoteText,
         startPositions: startPositions,
         easeInOut: easeInOut,
         tweenView: tweenView,
@@ -3046,7 +3275,12 @@
     // { at: { x, y } (graph px, where the user double-clicked) | null,
     //   returnFocus: the element focus goes back to on Cancel,
     //   previousSelection: the node selected before, put back on Cancel }.
-    pending: null
+    pending: null,
+    // Task 17: the selected connection, a { from, to, label } ref, or null.
+    // A sub-selection of the node in the panel: when set, selected is its
+    // source or its target. addingConn: the Add connection form is open.
+    conn: null,
+    addingConn: false
   };
 
   var el = {
@@ -3114,7 +3348,29 @@
     btnAddCancel: document.getElementById('btn-add-cancel'),
     nodeDescriptionField: document.getElementById('node-description-field'),
     nodeConnections: document.getElementById('node-connections'),
-    btnDeleteNode: document.getElementById('btn-delete-node') // Task 15
+    btnDeleteNode: document.getElementById('btn-delete-node'), // Task 15
+    // Task 17: the connection form. (Absent from the older tests' stand-in
+    // pages, so every use checks first.)
+    btnAddConn: document.getElementById('btn-add-conn'),
+    connForm: document.getElementById('conn-form'),
+    connFormHeading: document.getElementById('conn-form-heading'),
+    connLabel: document.getElementById('conn-label'),
+    connLabelHint: document.getElementById('conn-label-hint'),
+    connLabelError: document.getElementById('conn-label-error'),
+    connTarget: document.getElementById('conn-target'),
+    connTargetHint: document.getElementById('conn-target-hint'),
+    connTargetError: document.getElementById('conn-target-error'),
+    connAddActions: document.getElementById('conn-add-actions'),
+    btnConnAdd: document.getElementById('btn-conn-add'),
+    btnConnCancel: document.getElementById('btn-conn-cancel'),
+    connEditActions: document.getElementById('conn-edit-actions'),
+    btnConnReverse: document.getElementById('btn-conn-reverse'),
+    connReverseHint: document.getElementById('conn-reverse-hint'),
+    connReverseError: document.getElementById('conn-reverse-error'),
+    btnConnDelete: document.getElementById('btn-conn-delete'),
+    btnConnDone: document.getElementById('btn-conn-done'),
+    connLabels: document.getElementById('conn-labels'),
+    connTargets: document.getElementById('conn-targets')
   };
 
   var platformName = typeof navigator === 'undefined' ? '' :
@@ -3409,6 +3665,7 @@
     labelsHidden = now;
     setZoomNote(zoomNoteText(now));
     renderZoomButtons();
+    renderSelectionNote(); // a selected connection is named there while labels are hidden
   }
 
   // Sets an attribute only when it changes (null removes it).
@@ -3955,10 +4212,10 @@
    * zoom-scaled widths (styled). A new instance starts with none.
    */
   function noHighlight() {
-    return { cy: cy, selected: null, ring: null, wide: null, thinNode: false, styled: null, widthsKey: null, manyLoops: null };
+    return { cy: cy, selected: null, ring: null, conn: null, wide: null, thinNode: false, styled: null, widthsKey: null, manyLoops: null };
   }
 
-  var highlight = { cy: null, selected: null, ring: null, wide: null, thinNode: false, styled: null, widthsKey: null, manyLoops: null };
+  var highlight = { cy: null, selected: null, ring: null, conn: null, wide: null, thinNode: false, styled: null, widthsKey: null, manyLoops: null };
 
   /*
    * The nodes with more than WIDE_EDGE_LIMIT loops, and those loops, on
@@ -4024,8 +4281,11 @@
     if (highlight.cy !== cy) highlight = noHighlight();
     var selected = nodeElement(state.selected) ? state.selected : null;
     var ring = (graphFocused() && keyboardMode && nodeElement(state.focused)) ? state.focused : null;
-    if (selected === highlight.selected && ring === highlight.ring) return;
-    var was = { selected: highlight.selected, ring: highlight.ring };
+    // Task 17: the selected connection's edge id (csel), when it is drawn.
+    var conn = state.conn ? edgeId(state.conn.from, state.conn.to, state.conn.label) : null;
+    if (conn !== null && cy.getElementById(conn).length === 0) conn = null;
+    if (selected === highlight.selected && ring === highlight.ring && conn === highlight.conn) return;
+    var was = { selected: highlight.selected, ring: highlight.ring, conn: highlight.conn };
     var wide = highlight.wide;
     var thinNode = highlight.thinNode;
     inBatch(function () {
@@ -4067,9 +4327,14 @@
         var now = nodeElement(ring);
         if (now) addClasses(now, 'focus-ring');
       }
+      if (conn !== was.conn) {
+        if (was.conn !== null) removeClasses(cy.getElementById(was.conn), 'csel');
+        if (conn !== null) addClasses(cy.getElementById(conn), 'csel');
+      }
     });
     highlight.selected = selected;
     highlight.ring = ring;
+    highlight.conn = conn;
     highlight.wide = wide;
     highlight.thinNode = thinNode;
     applyZoomWidths();
@@ -4151,7 +4416,8 @@
 
   function renderSelectionNote() {
     if (!el.selectionNote) return;
-    var text = state.selected === null ? '' : selectionNoteText(state.selected);
+    var text = state.selected === null ? ''
+      : (state.conn && labelsHidden && labelsHidden.edgeLabels) ? connNoteText(state.conn) : selectionNoteText(state.selected);
     if (text === selectionNoteShown) return;
     selectionNoteShown = text;
     while (el.selectionNote.firstChild) el.selectionNote.removeChild(el.selectionNote.firstChild);
@@ -4182,14 +4448,48 @@
     }
     state.selected = name;
     state.focused = name;
+    state.conn = null;
+    state.addingConn = false;
     renderSelection(fromGraph);
   }
 
   function clearSelection(fromGraph) {
     if (panelNeedsFlush()) flushPanel('leave');
     state.selected = null;
+    state.conn = null;
+    state.addingConn = false;
     renderSelection(fromGraph);
     announce(SELECTION_CLEARED);
+  }
+
+  /*
+   * Task 17: selects a connection (a click on its line or label, or its
+   * Edit button), after typing left in the panel is applied. The node in
+   * the panel stays when it is one of the ends, else the source is shown.
+   * From the graph, #graph-live says what was selected.
+   */
+  function selectConnection(ref, fromGraph) {
+    if (panelNeedsFlush()) {
+      var f = flushPanel('leave');
+      if (f.renamed) ref = carryConnection(ref, { edit: 'renameNode', info: f.renamed }, 'edit');
+    }
+    if (!Model.findConnection(docNow(), ref)) return;
+    if (state.selected !== ref.from && state.selected !== ref.to) {
+      state.selected = ref.from;
+      state.focused = ref.from;
+    }
+    state.conn = { from: ref.from, to: ref.to, label: ref.label };
+    state.addingConn = false;
+    connBox.mode = null; // the boxes show this connection
+    renderSelection(fromGraph);
+    if (fromGraph) announce(connSelectedAnnouncement(ref));
+  }
+
+  // The { from, to, label } of a tapped edge (its id is edgeId's), or null.
+  function edgeRefOf(t) {
+    if (!t || t === cy || typeof t.isEdge !== 'function' || !t.isEdge()) return null;
+    var parts = JSON.parse(t.id().slice(1));
+    return { from: parts[0], to: parts[1], label: parts[2] };
   }
 
   /*
@@ -4219,8 +4519,8 @@
   }
 
   // A click or tap: on a node selects it, on empty space clears the
-  // selection, on a connection does nothing. Never moves the view (a drag
-  // pans and is not a tap).
+  // selection, on a connection (its line or label) selects that connection
+  // (Task 17). Never moves the view (a drag pans and is not a tap).
   function onGraphTap(evt) {
     press.tapped = true;
     tapOn(evt && evt.target);
@@ -4236,30 +4536,38 @@
     if (busyNow || !viewShown()) return;
     var onCore = t === cy;
     var name = isNodeTarget(t) ? t.data('name') : null;
-    if (!onCore && name === null) return; // a connection: the release applies the typing (onPointerUp)
+    var ref = edgeRefOf(t);
+    if (!onCore && name === null && ref === null) return;
     blurDeferred = false;
     if (!panelNeedsFlush()) {
-      finishTap(onCore, name);
+      finishTap(onCore, name, ref);
       return;
     }
     Promise.resolve().then(function () {
       if (busyNow) return;
       var f = flushPanel('leave');
-      if (f.renamed) name = carryName(name, { edit: 'renameNode', info: f.renamed }, 'edit');
+      if (f.renamed) {
+        var step = { edit: 'renameNode', info: f.renamed };
+        name = carryName(name, step, 'edit');
+        ref = carryConnection(ref, step, 'edit');
+      }
       if (!viewShown()) return;
-      finishTap(onCore, name);
+      finishTap(onCore, name, ref);
     });
   }
 
-  function finishTap(onCore, name) {
+  function finishTap(onCore, name, ref) {
     if (onCore) {
       if (state.selected !== null) {
         state.selected = null;
+        state.conn = null;
+        state.addingConn = false;
         renderSelection(true);
       }
       return;
     }
-    if (name !== null && nodeElement(name)) selectNode(name, true);
+    if (ref) selectConnection(ref, true);
+    else if (name !== null && nodeElement(name)) selectNode(name, true);
   }
 
   // A double-click (or double-tap with a mouse or pen) on empty space
@@ -4440,6 +4748,9 @@
       if (applying > 0 || busyNow) return;
       applyName('blur');
       applyDescription();
+      if (state.addingConn) flushAddConn('leave', { ok: true });
+      applyConnLabel('blur');
+      applyConnTarget('blur');
     }, 0);
   }
 
@@ -4553,7 +4864,13 @@
       if (tip.name === null && tip.timer === null && state.selected === null) return false;
       e.preventDefault();
       hideTip();
-      if (state.selected !== null) clearSelection(true);
+      if (state.conn) {
+        // Task 17: the first Escape lets go of the connection, the next of the node.
+        closeConnForm(false);
+        announce(CONN_DESELECTED);
+      } else if (state.selected !== null) {
+        clearSelection(true);
+      }
       return true;
     }
     return false;
@@ -4561,14 +4878,17 @@
 
   /*
    * Task 15: Delete or Backspace on the graph, or with focus on the page
-   * itself (a click on a node leaves it there), deletes the selected node
-   * (Task 17 checks a selected connection first). Returns true when used.
+   * itself (a click on a node leaves it there), deletes the selected node,
+   * or (Task 17) the selected connection when there is one. Returns true
+   * when used.
    */
   function onDeleteKey(e) {
     if (e.key !== 'Delete' && e.key !== 'Backspace') return false;
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.keyCode === 229 || busyNow) return false;
     e.preventDefault();
-    if (!e.repeat) onDeleteNode();
+    if (e.repeat) return true;
+    if (state.conn) onDeleteConnection(!!el.connForm && el.connForm.contains(e.target));
+    else onDeleteNode();
     return true;
   }
 
@@ -4594,7 +4914,7 @@
    * change came from the graph). (Absent from the older tests' stand-in pages, hence the
    * check.)
    */
-  var panelShown = { built: false, doc: null, selected: null, pending: false, lists: null };
+  var panelShown = { built: false, doc: null, selected: null, pending: false, lists: null, conn: '' };
   var panelLinkKeys = new Map(); // node-link button -> its row's key
 
   function clearChildren(node) {
@@ -4740,17 +5060,19 @@
   function renderPanel(doc, quiet) {
     if (!el.nodeDetails) return;
     var pending = state.pending !== null;
+    var conn = connShownKey();
     if (panelShown.built && doc === panelShown.doc && state.selected === panelShown.selected &&
-        pending === panelShown.pending) return;
+        pending === panelShown.pending && conn === panelShown.conn) return;
     var sameNode = panelShown.built && !pending && state.selected !== null && state.selected === panelShown.selected;
     var lastLists = panelShown.lists;
-    panelShown = { built: true, doc: doc, selected: state.selected, pending: pending, lists: null };
+    panelShown = { built: true, doc: doc, selected: state.selected, pending: pending, lists: null, conn: conn };
     var active = document.activeElement;
     var inside = !!active && active !== document.body && el.nodeDetails.contains(active);
     var focusedKey = panelLinkKeys.get(active);
     el.panelEmpty.textContent = panelEmptyText(doc.nodes.length > 0);
     if (pending) {
       showFormMode(true);
+      renderConnForm(doc, null);
       el.panelEmpty.hidden = true;
       el.nodeDetails.hidden = false;
       return;
@@ -4758,7 +5080,9 @@
     var details = state.selected === null ? null : Model.nodeDetails(doc, state.selected);
     if (!details) {
       showFormMode(false);
+      renderConnForm(doc, null);
       panelLinkKeys = new Map();
+      editRows = [];
       clearChildren(el.outList);
       clearChildren(el.inList);
       nameBox.written = null;
@@ -4786,21 +5110,29 @@
     panelShown.lists = lists;
     el.panelEmpty.hidden = true;
     el.nodeDetails.hidden = false;
-    if (lists === lastLists) return; // the same rows: the buttons stay, and so does focus
+    if (lists === lastLists) { // the same rows: the buttons stay, and so does focus
+      renderConnForm(doc, details);
+      return;
+    }
     panelLinkKeys = new Map();
+    editRows = [];
     clearChildren(el.outList);
     clearChildren(el.inList);
     var byKey = new Map();
     var out = document.createDocumentFragment();
     details.from.forEach(function (c) {
       var li = connRow();
+      var self = c.to === details.name;
       li.appendChild(connLabelSpan(c.label));
       li.appendChild(document.createTextNode(' '));
       li.appendChild(connArrow());
       li.appendChild(document.createTextNode(' '));
-      if (c.to === details.name) appendConnName(li, c.to, ' (this node)');
+      if (self) appendConnName(li, c.to, ' (this node)');
       else if (c.missing) appendConnName(li, c.to, ' (missing node)');
       else li.appendChild(nodeLinkButton(c.to, 'o' + JSON.stringify([c.to, c.label]), byKey));
+      if (el.connForm) {
+        li.parentNode.appendChild(editButton('from', c.to, c.label, self, 'co' + JSON.stringify([c.to, c.label]), byKey));
+      }
       out.appendChild(li.parentNode);
     });
     el.outList.appendChild(out);
@@ -4808,14 +5140,20 @@
     var into = document.createDocumentFragment();
     details.to.forEach(function (c) {
       var li = connRow();
-      if (c.from === details.name) appendConnName(li, c.from, ' (this node)');
+      var self = c.from === details.name;
+      if (self) appendConnName(li, c.from, ' (this node)');
       else li.appendChild(nodeLinkButton(c.from, 'i' + JSON.stringify([c.from, c.label]), byKey));
       li.appendChild(document.createTextNode(' '));
       li.appendChild(connLabelSpan(c.label));
+      // A loop's Edit button is in the "from" list only.
+      if (!self && el.connForm) {
+        li.parentNode.appendChild(editButton('to', c.from, c.label, false, 'ci' + JSON.stringify([c.from, c.label]), byKey));
+      }
       into.appendChild(li.parentNode);
     });
     el.inList.appendChild(into);
     el.inNone.hidden = details.to.length > 0;
+    renderConnForm(doc, details);
     // Focus moves only when the element it was on has gone.
     if (!inside || el.nodeDetails.contains(active)) return;
     if (sameNode && focusedKey !== undefined && byKey.has(focusedKey)) focusElement(byKey.get(focusedKey), quiet);
@@ -4837,7 +5175,7 @@
   }
 
   function panelNeedsFlush() {
-    return state.pending !== null || nameDirty() || descDirty();
+    return state.pending !== null || nameDirty() || descDirty() || state.addingConn || connDirty();
   }
 
   // True when the window has focus: a box losing focus because the user
@@ -4983,10 +5321,16 @@
    *     with its error and ok is false (message says why); an empty "New
    *     node" form stays open and doesn't stop the download;
    *   'close' (the page is closing): only what can be applied is.
-   * renamed: renameNode's info when the flush renamed the node.
+   * Then (Task 17) the connection form: an Add adds only to an existing
+   * node ('leave' drops it otherwise, with a message if text was typed;
+   * 'download' stops for a new name or refused text); the Edit boxes as
+   * the Name box, a new target name never creating a node.
+   * renamed: renameNode's info when the flush renamed the node; focus:
+   * the box to fix when ok is false; dropped: connection typing was
+   * dropped (with a message).
    */
   function flushPanel(mode) {
-    var result = { ok: true, renamed: null, message: null };
+    var result = { ok: true, renamed: null, message: null, focus: null, dropped: false };
     if (!el.nodeName || el.nodeName.tagName !== 'INPUT' || applying > 0) return result;
     if (state.pending) {
       var text = el.nodeName.value;
@@ -5022,6 +5366,9 @@
       }
     }
     if (descDirty() && applyDescription().status === 'failed') result.ok = false;
+    if (!result.ok) return result;
+    if (state.addingConn) flushAddConn(mode, result);
+    else if (connDirty()) flushEditConn(mode, result);
     return result;
   }
 
@@ -5050,6 +5397,8 @@
   function startPending(at, returnFocus) {
     state.pending = { at: at || null, returnFocus: returnFocus || null, previousSelection: state.selected };
     state.selected = null;
+    state.conn = null;
+    state.addingConn = false;
     hideTip();
     el.nodeName.value = '';
     nameBox.written = null;
@@ -5195,6 +5544,546 @@
     selectNode(name);
     revealNode(name, true);
     el.nodeName.focus();
+  }
+
+  // ------------------------------------------------- the connection form (Task 17)
+
+  /*
+   * One static form under the "Connections from" list, never rebuilt, so
+   * typing survives a render. Add mode (state.addingConn): Label and
+   * Connects to, with Add connection and Cancel. Edit mode (state.conn):
+   * the same boxes filled from the connection, applied on Enter or on
+   * leaving a box (a new target name only on Enter), with Reverse
+   * direction, Delete connection and Done. A box is written only when the
+   * mode changes or its stored value changes (connBox), as for the Name box.
+   */
+  var connBox = { mode: null, key: null, label: '', target: '', refused: { label: null, target: null } };
+  var connErrors = { label: null, target: null, reverse: null }; // messages showing beside the boxes and Reverse
+  var connOptionsKeys = { labels: null, targets: null };
+  // The rows' Edit buttons, in list order: [{ button, list: 'from' | 'to',
+  // other (the other end's name), label, self (a loop) }]. A row's ref is
+  // worked out from the node shown (rowRef), so it follows a rename, which
+  // leaves the rows in place.
+  var editRows = [];
+
+  var ADD_LABEL_HINT = 'Pick a label already used in this file, or type a new one. Leave it blank for no label.';
+  var ADD_LABEL_HINT_NONE = 'Type a label, or leave it blank for no label.';
+  var ADD_TARGET_HINT = 'Type the name of a node. A name that isn\'t in the file yet creates a new node.';
+  var EDIT_CONN_HINT = 'Changes apply when you press Enter or leave a box. Escape puts back the current value.';
+  var FINISH_ADDING = 'Finish adding the connection first: press Add node and connection, or press Escape to cancel it.';
+  var CONN_DESELECTED = 'Connection deselected.';
+
+  function connShownKey() {
+    if (state.addingConn) return 'add';
+    return state.conn ? JSON.stringify([state.conn.from, state.conn.to, state.conn.label]) : '';
+  }
+
+  function rowRef(row) {
+    var me = state.selected;
+    return row.list === 'from' ? { from: me, to: row.self ? me : row.other, label: row.label } : { from: row.other, to: me, label: row.label };
+  }
+
+  function editButton(list, other, label, self, key, byKey) {
+    var b = document.createElement('button');
+    var row = { button: b, list: list, other: other, label: label, self: self };
+    b.type = 'button';
+    b.className = 'conn-edit';
+    b.textContent = 'Edit';
+    b.setAttribute('aria-label', editButtonLabel(list, label, other, self));
+    b.setAttribute('aria-controls', 'conn-form');
+    b.setAttribute('aria-expanded', 'false');
+    b.addEventListener('mousedown', keepBoxFocus); // a box's typing is applied by the click, not a blur first
+    b.addEventListener('click', function () { onEditConn(rowRef(row)); });
+    panelLinkKeys.set(b, key);
+    byKey.set(key, b);
+    editRows.push(row);
+    return b;
+  }
+
+  function connBoxEl(which) {
+    return which === 'label' ? el.connLabel : el.connTarget;
+  }
+
+  function showConnError(which, message) {
+    connErrors[which] = message;
+    var p = which === 'label' ? el.connLabelError : which === 'target' ? el.connTargetError : el.connReverseError;
+    clearChildren(p);
+    var sign = document.createElement('span');
+    sign.setAttribute('aria-hidden', 'true');
+    sign.textContent = '\u26A0';
+    p.appendChild(sign);
+    p.appendChild(document.createTextNode(' ' + message));
+    if (which !== 'reverse') setAttr(connBoxEl(which), 'aria-invalid', 'true');
+  }
+
+  function clearConnError(which) {
+    connErrors[which] = null;
+    var p = which === 'label' ? el.connLabelError : which === 'target' ? el.connTargetError : el.connReverseError;
+    if (p && p.firstChild) clearChildren(p);
+    if (which !== 'reverse') setAttr(connBoxEl(which), 'aria-invalid', null);
+  }
+
+  function writeConnBox(which, text) {
+    connBoxEl(which).value = inputText(text);
+    connBox[which] = text;
+    connBox.refused[which] = null;
+    clearConnError(which);
+  }
+
+  function connBoxDirty(which) {
+    return connBoxEl(which).value !== inputText(connBox[which]) || connErrors[which] !== null;
+  }
+
+  // True while the Edit form holds typing that hasn't been applied.
+  function connDirty() {
+    return !!el.connForm && state.conn !== null && connBox.mode === 'edit' && (connBoxDirty('label') || connBoxDirty('target'));
+  }
+
+  // A datalist's options, rebuilt only when the list changes; each option
+  // is set through .value (never parsed as HTML).
+  function fillOptions(list, values, which) {
+    var key = JSON.stringify(values);
+    if (!list || key === connOptionsKeys[which]) return;
+    connOptionsKeys[which] = key;
+    clearChildren(list);
+    var frag = document.createDocumentFragment();
+    values.forEach(function (v) {
+      var option = document.createElement('option');
+      option.value = v;
+      frag.appendChild(option);
+    });
+    list.appendChild(frag);
+  }
+
+  // The rows' Edit buttons and the selected row, without rebuilding them.
+  function markEditRows() {
+    editRows.forEach(function (r) {
+      var on = sameRef(rowRef(r), state.conn);
+      setAttr(r.button, 'aria-expanded', on ? 'true' : 'false');
+      var li = r.button.parentNode;
+      if (li && li.className !== (on ? 'conn-selected' : '')) li.className = on ? 'conn-selected' : '';
+    });
+  }
+
+  // The main button's words and the Connects to hint, which follow what is typed.
+  function renderTargetWording() {
+    if (!el.connForm || connBox.mode === null) return;
+    var text = el.connTarget.value;
+    var isNew = !isBlank(text) && !resolvesToNode(docNow(), text);
+    if (connBox.mode === 'add') {
+      setText(el.btnConnAdd, isNew ? 'Add node and connection' : 'Add connection');
+      setText(el.connTargetHint, isNew ? 'There is no node called ' + quoteName(text.trim()) + ' yet. Adding creates it.' : ADD_TARGET_HINT);
+      return;
+    }
+    var to = state.conn ? state.conn.to : '';
+    setText(el.connTargetHint, !isNew ? ''
+      : text === inputText(to) ? 'There is no node called ' + quoteName(to) + '. Type an existing node, or press Enter to create ' + quoteName(to) + '.'
+      : 'There is no node called ' + quoteName(text.trim()) + ' yet. Press Enter to create it and connect to it.');
+  }
+
+  function renderConnForm(doc, details) {
+    if (!el.connForm) return;
+    markEditRows();
+    var mode = !details ? null : state.conn ? 'edit' : state.addingConn ? 'add' : null;
+    setHidden(el.btnAddConn, mode !== null);
+    var key = connShownKey();
+    if (key !== connBox.key) {
+      connBox.key = key;
+      clearConnError('reverse');
+    }
+    if (mode === null) {
+      var active = document.activeElement;
+      var had = !el.connForm.hidden && !!active && el.connForm.contains(active);
+      setHidden(el.connForm, true);
+      if (connBox.mode !== null) {
+        connBox.mode = null;
+        clearConnError('label');
+        clearConnError('target');
+      }
+      if (had && details) focusElement(el.btnAddConn, true);
+      return;
+    }
+    setHidden(el.connForm, false);
+    var c = state.conn;
+    if (connBox.mode !== mode) {
+      connBox.mode = mode;
+      writeConnBox('label', mode === 'edit' ? c.label : '');
+      writeConnBox('target', mode === 'edit' ? c.to : '');
+    } else if (mode === 'edit') {
+      if (c.label !== connBox.label) writeConnBox('label', c.label);
+      if (c.to !== connBox.target) writeConnBox('target', c.to);
+    }
+    setConnHeading(el.connFormHeading, mode === 'add' ? 'New connection from' : 'Connection from', mode === 'add' ? details.name : c.from);
+    setHidden(el.connAddActions, mode !== 'add');
+    setHidden(el.connEditActions, mode !== 'edit');
+    var labels = Model.connectionLabels(doc);
+    setText(el.connLabelHint, mode === 'edit' ? EDIT_CONN_HINT : labels.length > 0 ? ADD_LABEL_HINT : ADD_LABEL_HINT_NONE);
+    fillOptions(el.connLabels, labels, 'labels');
+    fillOptions(el.connTargets, doc.nodes.map(function (n) { return n.name; }), 'targets');
+    renderTargetWording();
+    if (mode === 'edit') {
+      var loop = c.from === c.to;
+      var missing = Model.findNodeIndex(doc, c.to) === -1;
+      setHidden(el.btnConnReverse, loop || missing);
+      setText(el.connReverseHint, loop ? '' : missing ? 'Can\'t be reversed until ' + quoteName(c.to) + ' exists.'
+        : 'Reverse makes it go from ' + quoteName(c.to) + ' to ' + quoteName(c.from) + '.');
+    }
+  }
+
+  // Focus to the Edit button of that connection's row, else "+ Add connection".
+  function focusEditButton(ref) {
+    for (var i = 0; i < editRows.length; i++) {
+      if (sameRef(rowRef(editRows[i]), ref)) {
+        editRows[i].button.focus();
+        return;
+      }
+    }
+    if (el.btnAddConn && !el.btnAddConn.hidden) el.btnAddConn.focus();
+  }
+
+  // Closes the form (dropping an unfinished Add) and lets go of the
+  // connection; focusBack: focus goes to its row's Edit button, or to
+  // "+ Add connection" after Add.
+  function closeConnForm(focusBack) {
+    var ref = state.conn;
+    state.conn = null;
+    state.addingConn = false;
+    renderSelection(true);
+    if (!focusBack) return;
+    if (ref) focusEditButton(ref);
+    else if (el.btnAddConn) el.btnAddConn.focus();
+  }
+
+  // An Edit button: selects its connection, the form in Edit mode, focus
+  // in Label; pressed again, it closes the form.
+  function onEditConn(ref) {
+    if (busyNow) return;
+    if (sameRef(state.conn, ref)) {
+      flushPanel('leave'); // typing in the form is applied (or dropped, with a message) first
+      closeConnForm(true);
+      return;
+    }
+    selectConnection(ref, false);
+    if (state.conn && !el.connForm.hidden) el.connLabel.focus();
+  }
+
+  /*
+   * "+ Add connection" (and Task 18, with the target filled in): opens the
+   * form in Add mode, focus in Label.
+   */
+  function startAddConnection(target) {
+    if (busyNow || state.selected === null || !el.connForm) return;
+    if (!state.addingConn) {
+      flushPanel('leave');
+      if (state.selected === null) return;
+      state.conn = null;
+      state.addingConn = true;
+      renderSelection(false);
+    }
+    if (typeof target === 'string') {
+      el.connTarget.value = inputText(target);
+      renderTargetWording();
+    }
+    el.connLabel.focus();
+  }
+
+  /*
+   * applyAddConn(source) -> { status, field? }: adds the connection typed
+   * in the Add form. source 'enter' or 'button' may create the target; a
+   * flush ('leave', 'close', 'download') adds only to an existing node.
+   * status: 'none', 'applied', 'blank' (no target typed), 'new-name' (a
+   * flush with a target that isn't a node), 'refused' (the error shows
+   * beside the box field names) or 'failed'.
+   */
+  function applyAddConn(source) {
+    if (!state.addingConn || !el.connForm || applying > 0) return { status: 'none' };
+    var flush = source !== 'enter' && source !== 'button';
+    var target = el.connTarget.value;
+    if (isBlank(target)) {
+      if (!flush) showConnError('target', connFieldError({ code: 'blank-name' }, null).message);
+      return { status: flush ? 'blank' : 'refused', field: 'target' };
+    }
+    if (flush && !resolvesToNode(docNow(), target)) return { status: 'new-name' };
+    var label = el.connLabel.value;
+    var r = Model.applyEdit(state.history, 'addConnection', state.selected, target, label, { createTarget: true });
+    if (!r.ok) {
+      var e = connFieldError(r.error, null);
+      showConnError(e.field, e.message);
+      return { status: 'refused', field: e.field };
+    }
+    var c = asPanelEdit(function () {
+      return commitHistory(r.history, { edit: 'addConnection', info: r.info }, 'edit', { addingConn: false });
+    });
+    if (!c) {
+      if (state.addingConn) { // the redraw of the form put back empty boxes
+        el.connLabel.value = label;
+        el.connTarget.value = target;
+        renderTargetWording();
+      }
+      return { status: 'failed' };
+    }
+    showMessage(connAddedMessage(r.info, countRows(c.before), countRows(c.after), blockedBy(c), MOD) + c.note);
+    return { status: 'applied' };
+  }
+
+  // The Add form when the panel moves on (see flushPanel's modes).
+  function flushAddConn(mode, result) {
+    var from = state.selected;
+    var target = el.connTarget.value;
+    var a = applyAddConn(mode);
+    if (a.status === 'failed') result.ok = false;
+    if (a.status === 'none' || a.status === 'applied' || a.status === 'failed') return;
+    if (mode === 'leave') {
+      state.addingConn = false;
+      renderSelection(true);
+      if (a.status === 'new-name') {
+        showMessage('No connection was added: there is no node called ' + quoteName(target.trim()) +
+          ', and a new node is only created when you press Add node and connection.', { error: true });
+      } else if (a.status === 'refused') {
+        showMessage('No connection was added from ' + quoteName(from) + '.', { error: true });
+      }
+    } else if (mode === 'download' && a.status !== 'blank') {
+      result.ok = false;
+      result.message = FINISH_ADDING;
+      result.focus = a.field === 'label' ? el.connLabel : el.connTarget;
+    }
+  }
+
+  // A refused edit of the selected connection: the error beside its box,
+  // or (the connection has gone) the model's message, the form closed.
+  function connRefused(error, which, text, kept) {
+    if (error && error.code === 'connection-not-found') {
+      state.conn = null;
+      renderSelection(true);
+      showMessage(error.message, { error: true });
+      return { status: 'gone' };
+    }
+    var e = connFieldError(error, kept);
+    connBox.refused[which] = text;
+    showConnError(e.field, e.message);
+    return { status: 'refused', field: e.field };
+  }
+
+  // applyConnLabel(source) -> { status }: the Label box of the Edit form.
+  function applyConnLabel(source) {
+    var ref = state.conn;
+    if (!ref || !el.connForm || connBox.mode !== 'edit' || applying > 0) return { status: 'none' };
+    var text = el.connLabel.value;
+    if (!connBoxDirty('label')) return { status: 'none' };
+    if (source === 'blur' && connErrors.label && text === connBox.refused.label) return { status: 'refused' };
+    var r = Model.applyEdit(state.history, 'setConnectionLabel', ref, text);
+    if (!r.ok) return connRefused(r.error, 'label', text, { label: ref.label });
+    if (r.history === state.history) {
+      writeConnBox('label', ref.label);
+      return { status: 'none' };
+    }
+    var c = asPanelEdit(function () {
+      return commitHistory(r.history, { edit: 'setConnectionLabel', info: r.info }, 'edit');
+    });
+    if (!c) {
+      if (sameRef(state.conn, ref)) el.connLabel.value = text;
+      return { status: 'failed' };
+    }
+    showMessage(connLabelMessage(r.info, MOD) + c.note);
+    return { status: 'applied' };
+  }
+
+  // applyConnTarget(source) -> { status }: the Connects to box of the Edit
+  // form. Only Enter creates a node; otherwise a name that isn't a node
+  // gives 'new-name' and stays in the box.
+  function applyConnTarget(source) {
+    var ref = state.conn;
+    if (!ref || !el.connForm || connBox.mode !== 'edit' || applying > 0) return { status: 'none' };
+    var text = el.connTarget.value;
+    var doc = docNow();
+    var wasMissing = Model.findNodeIndex(doc, ref.to) === -1;
+    // Enter on a missing target's own name creates it.
+    if (!connBoxDirty('target') && !(source === 'enter' && wasMissing)) return { status: 'none' };
+    if (source === 'blur' && connErrors.target && text === connBox.refused.target) return { status: 'refused' };
+    if (source !== 'enter' && !isBlank(text) && !resolvesToNode(doc, text)) return { status: 'new-name' };
+    var r = Model.applyEdit(state.history, 'setConnectionTarget', ref, text, { createTarget: true });
+    if (!r.ok) return connRefused(r.error, 'target', text, { to: ref.to });
+    if (r.history === state.history) {
+      writeConnBox('target', ref.to);
+      renderTargetWording();
+      return { status: 'none' };
+    }
+    var shown = state.selected;
+    var c = asPanelEdit(function () {
+      return commitHistory(r.history, { edit: 'setConnectionTarget', info: r.info }, 'edit');
+    });
+    if (!c) {
+      if (sameRef(state.conn, ref)) el.connTarget.value = text;
+      return { status: 'failed' };
+    }
+    showMessage(retargetMessage(r.info, {
+      wasMissing: wasMissing, before: countRows(c.before), after: countRows(c.after), blocked: blockedBy(c),
+      showing: state.selected !== shown ? state.selected : null
+    }, MOD) + c.note);
+    return { status: 'applied' };
+  }
+
+  // The Edit form when the panel moves on (see flushPanel's modes).
+  function flushEditConn(mode, result) {
+    var ref = state.conn;
+    var a = applyConnLabel('flush');
+    if (a.status === 'failed') result.ok = false;
+    if (a.status === 'refused') {
+      if (mode === 'download') {
+        result.ok = false;
+        result.message = 'Fix the connection\'s label first, or press Escape in the Label box to put back ' +
+          (ref.label === '' ? 'no label.' : quoteName(ref.label) + '.');
+        result.focus = el.connLabel;
+        return;
+      }
+      if (mode === 'leave') {
+        result.dropped = true;
+        writeConnBox('label', ref.label);
+        showMessage('The label of the connection from ' + quoteName(ref.from) + ' to ' + quoteName(ref.to) + ' wasn\'t changed.', { error: true });
+      }
+    }
+    ref = state.conn;
+    if (!ref) return;
+    var t = applyConnTarget('flush');
+    if (t.status === 'failed') result.ok = false;
+    if (t.status !== 'refused' && t.status !== 'new-name') return;
+    if (mode === 'download') {
+      result.ok = false;
+      result.message = 'Fix the connection\'s target first, or press Escape in the Connects to box to put back ' + quoteName(ref.to) + '.';
+      result.focus = el.connTarget;
+    } else if (mode === 'leave') {
+      result.dropped = true;
+      writeConnBox('target', ref.to);
+      renderTargetWording();
+      showMessage('The connection from ' + quoteName(ref.from) + ' still goes to ' + quoteName(ref.to) +
+        (t.status === 'new-name' ? ': a new node is only created when you press Enter.' : '.'), { error: true });
+    }
+  }
+
+  // Enter in a connection box.
+  function onConnEnter(box) {
+    if (connBox.mode === 'add') {
+      if (box === el.connLabel && isBlank(el.connTarget.value)) {
+        el.connTarget.focus();
+        return;
+      }
+      var a = applyAddConn('enter');
+      if (a.status === 'refused') connBoxEl(a.field).focus();
+      return;
+    }
+    if (box === el.connLabel) applyConnLabel('enter');
+    else applyConnTarget('enter');
+  }
+
+  // Escape in a connection box: puts back the stored value when it was
+  // changed (Edit), else closes the form, focus back to where it opened.
+  function onConnEscape(box) {
+    var which = box === el.connLabel ? 'label' : 'target';
+    if (connBox.mode === 'edit' && connBoxDirty(which)) {
+      writeConnBox(which, connBox[which]);
+      renderTargetWording();
+      caretToEnd(box);
+      return;
+    }
+    closeConnForm(true);
+  }
+
+  function onConnTargetInput() {
+    if (connErrors.target) clearConnError('target');
+    renderTargetWording();
+  }
+
+  function onConnLabelInput() {
+    if (connErrors.label) clearConnError('label');
+  }
+
+  // Leaving a box: Edit applies it; leaving the Add form (not for another
+  // part of it) adds or drops it.
+  function onConnBoxBlur(e) {
+    if (!windowHasFocus() || applying > 0 || deferForGraphPress()) return;
+    var to = e && e.relatedTarget;
+    // Within the Add form nothing happens; Download makes its own check (Finish adding…).
+    if (connBox.mode === 'add' && to && (el.connForm.contains(to) || to === el.btnDownload)) return;
+    if (connBox.mode === null) return;
+    // Focus is moving to "to"; applying may rebuild the rows and remove it.
+    var key = to ? panelLinkKeys.get(to) : undefined;
+    var row = null;
+    editRows.forEach(function (r) { if (r.button === to) row = r; });
+    var own = row !== null && sameRef(rowRef(row), state.conn);
+    if (connBox.mode === 'add') flushAddConn('leave', { ok: true });
+    else if (e.target === el.connLabel) applyConnLabel('blur');
+    else applyConnTarget('blur');
+    if (!to || el.nodeDetails.hidden || el.nodeDetails.contains(to)) return;
+    if (own) focusEditButton(state.conn); // its row's button, rebuilt with the new label or target
+    else if (key !== undefined) restorePanelFocus({ element: to, key: key });
+  }
+
+  function onConnAdd() {
+    var a = applyAddConn('button');
+    if (a.status === 'refused') connBoxEl(a.field).focus();
+  }
+
+  function onConnDone() {
+    flushPanel('leave');
+    closeConnForm(true);
+  }
+
+  function onConnReverse() {
+    if (busyNow) return;
+    if (flushPanel('leave').dropped) return; // its message stays; nothing is reversed
+    var ref = state.conn;
+    if (!ref) return;
+    clearConnError('reverse');
+    var r = Model.applyEdit(state.history, 'reverseConnection', ref);
+    if (!r.ok) {
+      if (r.error.code === 'connection-not-found') connRefused(r.error);
+      else showConnError('reverse', reverseError(r.error));
+      return;
+    }
+    if (r.history === state.history) return;
+    var c = asPanelEdit(function () {
+      return commitHistory(r.history, { edit: 'reverseConnection', info: r.info }, 'edit');
+    });
+    if (!c) return;
+    showMessage(reversedMessage(r.info, MOD) + c.note);
+  }
+
+  /*
+   * "Delete connection", or Delete/Backspace with a connection selected:
+   * one edit removing only it; the node stays selected. fromForm: focus
+   * was in the form (which closes), so it goes to the Edit button of the
+   * row now in that place (or the one before; if the list is empty, "+ Add
+   * connection" or the "Connections to" heading); else focus stays.
+   */
+  function onDeleteConnection(fromForm) {
+    if (busyNow) return;
+    flushPanel('leave');
+    var ref = state.conn;
+    if (!ref) return;
+    var list = ref.from === state.selected ? 'from' : 'to';
+    var rows = editRows.filter(function (row) { return row.list === list; });
+    var at = 0;
+    rows.forEach(function (row, i) { if (sameRef(rowRef(row), ref)) at = i; });
+    var r = Model.applyEdit(state.history, 'deleteConnection', ref);
+    if (!r.ok) {
+      connRefused(r.error);
+      return;
+    }
+    var c = asPanelEdit(function () {
+      return commitHistory(r.history, { edit: 'deleteConnection', info: r.info }, 'edit');
+    });
+    if (!c) return;
+    showMessage(connDeletedMessage(ref, countRows(c.before), countRows(c.after), MOD) + c.note);
+    if (!fromForm) return;
+    rows = editRows.filter(function (row) { return row.list === list; });
+    var next = rows[Math.min(at, rows.length - 1)];
+    if (next) next.button.focus();
+    else if (list === 'from') el.btnAddConn.focus();
+    else el.inHeading.focus();
+  }
+
+  function isConnFormButton(t) {
+    return !!t && !!el.connForm && (t === el.btnConnReverse || t === el.btnConnDelete || t === el.btnConnDone);
   }
 
   // ------------------------------------------------------- changes notice
@@ -5426,7 +6315,9 @@
    * made, undone or redone; kind: 'edit', 'undo' or 'redo'. The selection,
    * keyboard focus and drawn positions follow a renamed node (carryName).
    * opts: { at } where a new node starts, { select } a node to select
-   * after it, { pending } the "New node" form to put back if this fails.
+   * after it, { pending } the "New node" form to put back if this fails,
+   * { addingConn } whether the Add connection form stays open. The
+   * selected connection follows the step (carryConnection).
    * Returns { before, after, note }: the missing-name groups before and
    * after, and a sentence to add to the message. If the page can't be
    * redrawn, the previous history is put back and redrawn, focus goes back
@@ -5444,7 +6335,8 @@
       selected: state.selected, focused: state.focused,
       pending: Object.prototype.hasOwnProperty.call(o, 'pending') ? state.pending : undefined,
       panelSelected: panelShown.selected, descNode: descBox.node,
-      form: state.pending, back: state.pending && state.pending.previousSelection
+      form: state.pending, back: state.pending && state.pending.previousSelection,
+      conn: state.conn, addingConn: state.addingConn
     };
     var info = step && step.info;
     var renamed = null;
@@ -5455,6 +6347,8 @@
     state.focused = carryName(state.focused, step, kind);
     panelShown.selected = carryName(panelShown.selected, step, kind);
     descBox.node = carryName(descBox.node, step, kind);
+    state.conn = carryConnection(state.conn, step, kind);
+    if (typeof o.addingConn === 'boolean') state.addingConn = o.addingConn;
     if (saved.form) saved.form.previousSelection = carryName(saved.back, step, kind);
     if (renamed && tip.name === renamed.from) hideTip();
     if (typeof o.select === 'string') {
@@ -5462,6 +6356,8 @@
       state.focused = o.select;
     }
     if (Object.prototype.hasOwnProperty.call(o, 'pending')) state.pending = o.pending;
+    // A held connection never overrides the Add form, the New node form or a node to select.
+    if (state.pending || state.addingConn || typeof o.select === 'string') state.conn = null;
     state.history = history;
     try {
       render({ renamed: renamed, at: o.at || null, reveal: state.selected });
@@ -5473,6 +6369,8 @@
       if (saved.pending !== undefined) state.pending = saved.pending;
       panelShown.selected = saved.panelSelected;
       descBox.node = saved.descNode;
+      state.conn = saved.conn;
+      state.addingConn = saved.addingConn;
       if (saved.form) saved.form.previousSelection = saved.back;
       var redrawn = redrawRestored();
       problemButtonKeys.forEach(function (key, button) {
@@ -5617,6 +6515,8 @@
     // Task 14: an open "New node" form closes, adding nothing, and the
     // panel's boxes show the new file's nodes.
     state.pending = null;
+    state.conn = null; // Task 17
+    state.addingConn = false;
     nameBox.written = null;
     nameBox.refused = null;
     descBox = { node: null, written: null };
@@ -5640,6 +6540,7 @@
     // disabled, so it keeps focus and its tooltip).
     if (el.btnAddNode) setAttr(el.btnAddNode, 'aria-disabled', busy ? 'true' : null);
     if (el.btnDeleteNode) setAttr(el.btnDeleteNode, 'aria-disabled', busy ? 'true' : null);
+    if (el.btnAddConn) setAttr(el.btnAddConn, 'aria-disabled', busy ? 'true' : null);
     if (busy) {
       el.graphArea.setAttribute('aria-busy', 'true');
       document.body.classList.add('is-opening');
@@ -5985,7 +6886,7 @@
     var flushed = flushPanel('download');
     if (!flushed.ok) {
       if (flushed.message) showMessage(flushed.message, { error: true }); // else the redraw failure stays
-      el.nodeName.focus();
+      (flushed.focus || el.nodeName).focus();
       return;
     }
     var name = commitFileName(true);
@@ -6057,6 +6958,15 @@
       onUndoRedo(boxKind, !!state.pending);
       return;
     }
+    // Task 17: the same in the connection boxes (an Add form stays open).
+    var connKind = (el.connForm && (e.target === el.connLabel || e.target === el.connTarget)) ? undoKeyKind(e) : null;
+    if (connKind) {
+      if (connBoxDirty(e.target === el.connLabel ? 'label' : 'target')) return;
+      e.preventDefault();
+      if (e.repeat || busyNow) return;
+      onUndoRedo(connKind, state.addingConn);
+      return;
+    }
     var undoKind = undoShortcut(e);
     if (undoKind) {
       e.preventDefault();
@@ -6076,7 +6986,17 @@
       return;
     }
     if (e.target === el.graph && onGraphKey(e)) return;
-    if (state.selected !== null && (!e.target || e.target === document.body) && onDeleteKey(e)) return;
+    // Task 17: also on the connection form's own buttons (a narrow exception).
+    if (((state.selected !== null && (!e.target || e.target === document.body)) || (state.conn && isConnFormButton(e.target))) &&
+        onDeleteKey(e)) return;
+    if (el.connForm && (e.target === el.connLabel || e.target === el.connTarget) && !e.isComposing && e.keyCode !== 229 &&
+        !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'Enter' || e.key === 'Escape')) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (e.key === 'Enter') onConnEnter(e.target);
+      else onConnEscape(e.target);
+      return;
+    }
     if (el.nodeName && e.target === el.nodeName && !e.isComposing && e.keyCode !== 229 &&
         !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (e.key === 'Enter') {
@@ -6102,6 +7022,15 @@
       // Escape on the form's buttons cancels it too.
       e.preventDefault();
       cancelPending();
+      return;
+    }
+    if (e.key === 'Escape' && (state.conn || state.addingConn) && !busyNow && !e.isComposing && e.keyCode !== 229 &&
+        !e.ctrlKey && !e.metaKey && !e.altKey && escapeClearsSelection(e.target)) {
+      // Task 17: the first Escape closes the connection form or lets go of the connection.
+      e.preventDefault();
+      var had = state.conn !== null;
+      closeConnForm(!!el.connForm && el.connForm.contains(e.target));
+      if (had) announce(CONN_DESELECTED);
       return;
     }
     if (e.key === 'Escape' && state.selected !== null && !busyNow && !e.isComposing && e.keyCode !== 229 &&
@@ -6279,6 +7208,11 @@
     // A selected or focused node that is gone (such as after undo) is let go.
     if (state.selected !== null && Model.findNodeIndex(doc, state.selected) === -1) state.selected = null;
     if (state.focused !== null && Model.findNodeIndex(doc, state.focused) === -1) state.focused = null;
+    // Task 17: a selected connection that is gone is let go; one that no
+    // longer touches the node shown (retargeted) shows its source instead.
+    if (state.conn !== null && !Model.findConnection(doc, state.conn)) state.conn = null;
+    if (state.conn !== null && state.selected !== state.conn.from && state.selected !== state.conn.to) state.selected = state.conn.from;
+    if (state.selected === null) state.addingConn = false;
     renderFileName();
     renderStatus(doc, missing.length);
     renderLayoutControls(doc);
@@ -6329,6 +7263,28 @@
   if (el.btnDeleteNode) {
     el.btnDeleteNode.title = 'Delete this node and every connection to or from it. ' + MOD + '+Z puts them back.';
     el.btnDeleteNode.addEventListener('click', onDeleteNode);
+  }
+  // Task 17: the connection form.
+  if (el.connForm) {
+    // A press on the form's buttons or its empty parts keeps focus where it
+    // is, so it never counts as leaving a box; the buttons apply typing first.
+    el.connForm.addEventListener('mousedown', function (e) {
+      if (e.target.tagName !== 'INPUT') keepBoxFocus(e); // a caption's click still focuses its box
+    });
+    el.btnAddConn.addEventListener('click', function () { startAddConnection(); });
+    el.connLabel.addEventListener('input', onConnLabelInput);
+    el.connTarget.addEventListener('input', onConnTargetInput);
+    el.connLabel.addEventListener('blur', onConnBoxBlur);
+    el.connTarget.addEventListener('blur', onConnBoxBlur);
+    [el.btnConnAdd, el.btnConnCancel].forEach(function (b) {
+      b.addEventListener('blur', onConnBoxBlur);
+    });
+    el.btnConnAdd.addEventListener('click', onConnAdd);
+    el.btnConnCancel.addEventListener('click', function () { closeConnForm(true); });
+    el.btnConnReverse.addEventListener('click', onConnReverse);
+    el.btnConnDelete.title = 'Delete this connection only. ' + MOD + '+Z puts it back.';
+    el.btnConnDelete.addEventListener('click', function () { onDeleteConnection(true); });
+    el.btnConnDone.addEventListener('click', onConnDone);
   }
   el.graph.addEventListener('dblclick', onGraphDblClick);
   // Typing that hasn't been applied is applied when the page closes, and

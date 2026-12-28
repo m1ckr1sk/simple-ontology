@@ -64,7 +64,7 @@
         <p id="status-line">0 nodes, 0 connections</p>
         <span id="zoom-note"></span>
         <span id="selection-note" hidden></span>
-        <p id="graph-keys">Arrow keys: move between nodes. Enter: select. F2: edit the name. Delete: delete the selected node. Escape: clear selection.</p>
+        <p id="graph-keys">Arrow keys: move between nodes. Enter: select. F2: edit the name. Delete: delete the selected connection, or the selected node if no connection is selected. Escape: clear selection.</p>
         <div id="view-controls" role="group" aria-label="View" hidden>
           <button type="button" id="btn-zoom-out" class="zoom-button" aria-label="Zoom out" title="Zoom out (&#x2212;)" aria-keyshortcuts="-">&#x2212;</button>
           <button type="button" id="btn-zoom-in" class="zoom-button" aria-label="Zoom in" title="Zoom in (+)" aria-keyshortcuts="Plus =">+</button>
@@ -97,7 +97,32 @@
           <h3 id="out-heading">Connections from</h3>
           <ul id="out-list" class="conn-list"></ul>
           <p id="out-none" class="conn-none" hidden>None.</p>
-          <h3 id="in-heading">Connections to</h3>
+          <button type="button" id="btn-add-conn" title="Add a connection from this node">+ Add connection</button>
+          <div id="conn-form" role="group" aria-labelledby="conn-form-heading" hidden>
+            <h4 id="conn-form-heading"></h4>
+            <label for="conn-label">Label (optional)</label>
+            <input type="text" id="conn-label" list="conn-labels" dir="auto" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-describedby="conn-label-error conn-label-hint">
+            <p id="conn-label-hint" class="field-hint"></p>
+            <p id="conn-label-error" class="field-error" aria-live="polite"></p>
+            <label for="conn-target">Connects to</label>
+            <input type="text" id="conn-target" list="conn-targets" dir="auto" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-describedby="conn-target-error conn-target-hint">
+            <p id="conn-target-hint" class="field-hint"></p>
+            <p id="conn-target-error" class="field-error" aria-live="polite"></p>
+            <div id="conn-add-actions" class="conn-actions">
+              <button type="button" id="btn-conn-add">Add connection</button>
+              <button type="button" id="btn-conn-cancel">Cancel</button>
+            </div>
+            <div id="conn-edit-actions" class="conn-actions">
+              <button type="button" id="btn-conn-reverse" aria-describedby="conn-reverse-error conn-reverse-hint">Reverse direction</button>
+              <button type="button" id="btn-conn-delete">Delete connection</button>
+              <button type="button" id="btn-conn-done">Done</button>
+              <p id="conn-reverse-hint" class="field-hint"></p>
+              <p id="conn-reverse-error" class="field-error" aria-live="polite"></p>
+            </div>
+            <datalist id="conn-labels"></datalist>
+            <datalist id="conn-targets"></datalist>
+          </div>
+          <h3 id="in-heading" tabindex="-1">Connections to</h3>
           <ul id="in-list" class="conn-list"></ul>
           <p id="in-none" class="conn-none" hidden>None.</p>
         </div>

@@ -795,7 +795,19 @@ Status: Done
 
 ## Task 17: Add, edit and delete connections in the panel
 
-Status: Not started
+Status: In progress
+
+**Decisions (lead, from the architect and UX designs; the model needs no changes):**
+
+- **Selecting a connection:** an "Edit" button at the end of each row in the panel, or a click on the line or its label in the graph. The connection is a sub-selection of the node shown in the panel. A selected line gets a band around it, and its row gets a left border and bold text. The arrow keys stay node-only.
+- **One connection form in a fixed place,** under the "Connections from" list, used in two modes. "+ Add connection" opens Add mode. Selecting a connection opens Edit mode, with Label and Connects to boxes (with suggestions), plus Reverse direction, Delete connection and Done.
+- **Creating a node by typing a new target:** the main button changes to "Add node and connection" and the hint says the node will be created. A node is only ever created by Enter or that button, never by leaving the form. One undo removes the node and the connection.
+- **Leaving the Add form** adds the connection only if its target is an existing node and the connection is valid. Otherwise it is dropped, with a message if text was typed.
+- **Edit boxes** apply on Enter or on leaving them, as the Name box does. A new target name applies only on Enter.
+- **Delete key:** it deletes the selected connection if there is one, otherwise the node. It also works on the form's own buttons, a narrow exception to Task 15's rule.
+- **After an undo or redo:** undoing a delete or redoing an add selects that connection again. After a plain add the form closes and focus returns to "+ Add connection".
+- **Retargeting:** if a target change means the connection no longer touches the node in the panel, the panel switches to the source node and says so.
+- **Task 18** will open this form in Add mode, with the target filled in, for its label step.
 
 - **User can:** use "+ Add connection" to add a connection with an optional label, picking from labels already used in the file. The user can type a new target name to create the node and the connection in one step. Selecting a connection allows its label, direction or target to be changed. Pressing Delete removes it.
 - **Spec:** Editing table rows "Add a connection" (panel route), "Create while connecting", "Edit a connection", "Delete a connection"; Connection rules.

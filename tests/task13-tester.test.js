@@ -443,7 +443,8 @@ test('T13 tester: the short phrases, exact', () => {
   assert.strictEqual(app.selectionNoteText('a\u202Eb'), 'Selected: ab');
   // Updated in Task 14: the empty panel says how to add or edit a node.
   assert.strictEqual(app.panelEmptyText(false), 'Nothing selected. Press + Node to add a node.');
-  assert.match(app.panelEmptyText(true), /^Nothing selected\. Click a node to see and edit/);
+  // Updated in Task 17: a connection can be clicked too.
+  assert.match(app.panelEmptyText(true), /^Nothing selected\. Click a node or a connection to see and edit/);
   assert.match(app.panelEmptyText(true), /Tab to the graph.*arrow keys.*Enter/);
 });
 

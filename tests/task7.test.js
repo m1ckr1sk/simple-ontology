@@ -103,16 +103,20 @@ test('T7: the header has exactly four buttons, New, Upload, Download and + Node'
   for (const b of buttons) assert.match(b, /\btype="button"/);
   // Outside the header, only the changes notice's Close button (Task 8),
   // the view controls under the graph (Task 11) and the "New node" form's
-  // Add node and Cancel (Task 14), and "Delete node" (Task 15).
+  // Add node and Cancel (Task 14), "+ Add connection" and the connection
+  // form's five buttons (Task 17), and "Delete node" (Task 15).
   const all = [...HTML.matchAll(/<button\b[^>]*>/gi)].map(m => m[0]);
-  assert.strictEqual(all.length, 11, all.join('\n'));
+  assert.strictEqual(all.length, 17, all.join('\n'));
   assert.match(all[4], /\bid="btn-close-notice"/);
   assert.match(all[5], /\bid="btn-zoom-out"/);
   assert.match(all[6], /\bid="btn-zoom-in"/);
   assert.match(all[7], /\bid="btn-fit"/);
   assert.match(all[8], /\bid="btn-add-confirm"/);
   assert.match(all[9], /\bid="btn-add-cancel"/);
-  assert.match(all[10], /\bid="btn-delete-node"/);
+  ['btn-add-conn', 'btn-conn-add', 'btn-conn-cancel', 'btn-conn-reverse', 'btn-conn-delete', 'btn-conn-done'].forEach((id, i) => {
+    assert.match(all[10 + i], new RegExp('\\bid="' + id + '"'));
+  });
+  assert.match(all[16], /\bid="btn-delete-node"/);
 });
 
 test('T7: the page has the required ids', () => {
@@ -133,7 +137,8 @@ test('T7: the message line is the only status region; #graph-live the only other
   assert.match(tagWithId('messages'), /\brole="status"/);
   assert.doesNotMatch(tagWithId('status-line'), /aria-live|role=/);
   // Task 14: the Name box's error says itself (#node-name-error).
-  assert.strictEqual([...HTML.matchAll(/\baria-live=/gi)].length, 3);
+  // Task 17: so do the connection form's three errors (checked in task17.test.js).
+  assert.strictEqual([...HTML.matchAll(/\baria-live=/gi)].length, 6);
   assert.match(tagWithId('graph-live'), /\baria-live="polite"/);
   assert.match(tagWithId('node-name-error'), /\baria-live="polite"/);
   assert.strictEqual([...HTML.matchAll(/\brole="status"/gi)].length, 1);
@@ -146,7 +151,9 @@ test('T7: no toolbar role and the file name is a labelled text input', () => {
   // Task 8: Upload's hidden file input. Task 9: the editable file name.
   // Task 12: the two layout radios, between them (checked in task12.test.js).
   // Task 14: the panel's Name box, after them (checked in task14.test.js).
-  const inputs = [...HTML.matchAll(/<input\b[^>]*>/gi)].map(m => m[0]).filter(s => !/type="radio"/.test(s) && !/id="node-name"/.test(s));
+  // Task 17: the connection form's two boxes (checked in task17.test.js).
+  const inputs = [...HTML.matchAll(/<input\b[^>]*>/gi)].map(m => m[0])
+    .filter(s => !/type="radio"/.test(s) && !/id="(node-name|conn-label|conn-target)"/.test(s));
   assert.strictEqual(inputs.length, 2, inputs.join('\n'));
   assert.match(inputs[0], /\bid="file-input"/);
   assert.match(inputs[0], /\btype="file"/);

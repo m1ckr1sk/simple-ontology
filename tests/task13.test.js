@@ -184,8 +184,9 @@ test('T13: wording - focus, selection, edge of the graph, footer note, empty pan
   assert.strictEqual(app.SELECTION_NOTE_NARROW, ' (details below the graph)');
   // Updated in Task 14: the empty panel says how to add or edit a node.
   assert.strictEqual(app.panelEmptyText(false), 'Nothing selected. Press + Node to add a node.');
+  // Updated in Task 17: a connection can be clicked too.
   assert.strictEqual(app.panelEmptyText(true),
-    'Nothing selected. Click a node to see and edit its details here. With the keyboard, Tab to the graph, use the arrow keys, then press Enter.');
+    'Nothing selected. Click a node or a connection to see and edit its details here. With the keyboard, Tab to the graph, use the arrow keys, then press Enter.');
   assert.strictEqual(app.graphLabel('animals.json', doc, 'hierarchy', 'is a', 'Dog'),
     'Graph of animals.json, arranged as a hierarchy ranked by "is a": 4 nodes, 4 connections. Selected: Dog.');
   assert.strictEqual(app.graphLabel('animals.json', doc, 'hierarchy', 'is a', null),
@@ -263,15 +264,16 @@ test('T13: markup - graph is an application with a key hint, live region, tip an
   const footer = area.match(/<div id="graph-footer">[\s\S]*$/)[0];
   assert.match(footer, /<span id="selection-note" hidden><\/span>/);
   // Updated in Task 14: F2 edits the name.
-  assert.match(footer, /<p id="graph-keys">Arrow keys: move between nodes\. Enter: select\. F2: edit the name\. Delete: delete the selected node\. Escape: clear selection\.<\/p>/);
+  assert.match(footer, /<p id="graph-keys">Arrow keys: move between nodes\. Enter: select\. F2: edit the name\. Delete: delete the selected connection, or the selected node if no connection is selected\. Escape: clear selection\.<\/p>/);
   const panel = HTML.match(/<section id="panel"[\s\S]*?<\/main>/)[0];
   assert.match(panel, /<h2 id="panel-heading" tabindex="-1">Details<\/h2>\s*<p id="panel-empty">Nothing selected\.<\/p>\s*<div id="node-details" hidden>/);
   // Updated in Task 14: the name and description are edited in a form
   // (its details are checked in task14.test.js); the ids stay.
   assert.match(panel, /<div id="node-fields">\s*<label for="node-name">Name<\/label>\s*<input type="text" id="node-name" dir="auto"[^>]*>/);
   assert.match(panel, /<label for="node-description">Description<\/label>\s*<textarea id="node-description" dir="auto"[^>]*><\/textarea>/);
+  // Updated in Task 17: "Connections to" can take focus by script (after deleting its last connection).
   for (const k of ['out', 'in']) {
-    assert.match(panel, new RegExp('<h3 id="' + k + '-heading">Connections (from|to)</h3>\\s*<ul id="' + k + '-list" class="conn-list"></ul>\\s*<p id="' + k + '-none" class="conn-none" hidden>None\\.</p>'));
+    assert.match(panel, new RegExp('<h3 id="' + k + '-heading"' + (k === 'in' ? ' tabindex="-1"' : '') + '>Connections (from|to)</h3>\\s*<ul id="' + k + '-list" class="conn-list"></ul>\\s*<p id="' + k + '-none" class="conn-none" hidden>None\\.</p>'));
   }
   // #node-details is one grid child of the panel (the problems box spans 3 rows).
   const details = panel.match(/<div id="node-details" hidden>[\s\S]*?\n {6}<\/div>/)[0];
@@ -617,14 +619,16 @@ test('T13 page: a tap on a node selects it - classes, panel, footer note, access
   assert.deepStrictEqual(inst.edgeClasses(), ['hl', 'dim-edge', 'dim-edge', 'dim-edge']);
 });
 
-test('T13 page: a tap on empty space clears the selection; a tap on a connection does nothing', async () => {
+// Updated in Task 17: a tap on a connection selects it (its source shows
+// in the panel when the selected node is not one of its ends).
+test('T13 page: a tap on empty space clears the selection; a tap on a connection selects it', async () => {
   const p = bootPage();
   await p.open('animals.json', ANIMALS);
   const inst = p.cyNow();
   p.tapNode('Dog');
-  const edge = inst.cy.edges().map(e => e)[0];
+  const edge = inst.cy.edges().map(e => e)[0]; // Animal -> Living thing
   inst.emit('tap', edge);
-  assert.strictEqual(inst.classesOf('Dog'), 'sel', 'edge: nothing');
+  assert.strictEqual(inst.classesOf('Animal'), 'sel', 'edge: its source is selected');
   p.tapBackground();
   for (const name of ['Dog', 'Animal', 'Person', 'Living thing']) assert.strictEqual(inst.classesOf(name), '');
   assert.ok(inst.edgeClasses().every(c => c === ''));

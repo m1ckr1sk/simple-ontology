@@ -59,7 +59,7 @@ test('T15: markup - "Delete node" ends the node details, above the problems list
   assert.match(details, /<\/div>\s*<button type="button" id="btn-delete-node" title="Delete this node and every connection to or from it\. Ctrl\+Z puts them back\.">Delete node<\/button>\s*<\/div>\s*<section id="problems"/);
   const b = HTML.match(/<button[^>]*id="btn-delete-node"[^>]*>/)[0];
   assert.doesNotMatch(b, /aria-label|aria-keyshortcuts|hidden|disabled/);
-  assert.match(HTML, /<p id="graph-keys">Arrow keys: move between nodes\. Enter: select\. F2: edit the name\. Delete: delete the selected node\. Escape: clear selection\.<\/p>/);
+  assert.match(HTML, /<p id="graph-keys">Arrow keys: move between nodes\. Enter: select\. F2: edit the name\. Delete: delete the selected connection, or the selected node if no connection is selected\. Escape: clear selection\.<\/p>/);
   assert.match(CSS, /#btn-delete-node\[hidden\]\s*\{\s*display:\s*none;/);
   assert.match(CSS, /#btn-delete-node\s*\{\s*margin-top:\s*1rem;/);
   assert.match(CSS, /#btn-delete-node\[aria-disabled="true"\],\s*#btn-add-node\[aria-disabled="true"\]\s*\{[^}]*cursor:\s*default;/);

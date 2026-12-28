@@ -210,7 +210,7 @@ test('T14: markup - the node form: labelled Name box, error and hint, New node h
   assert.doesNotMatch(details, /placeholder|<form|disabled/, 'no placeholder; no form to submit; Add node never disabled');
   assert.ok(details.indexOf('id="node-fields"') < details.indexOf('id="node-connections"'), 'the fields before the connection lists');
   assert.match(HTML, /<p class="graph-empty-hint">To start from scratch, press \+ Node or double-click here\.<\/p>/);
-  assert.match(HTML, /<p id="graph-keys">Arrow keys: move between nodes\. Enter: select\. F2: edit the name\. Delete: delete the selected node\. Escape: clear selection\.<\/p>/);
+  assert.match(HTML, /<p id="graph-keys">Arrow keys: move between nodes\. Enter: select\. F2: edit the name\. Delete: delete the selected connection, or the selected node if no connection is selected\. Escape: clear selection\.<\/p>/);
 });
 
 test('T14: style.css - the error is shown by more than colour; boxes, hints and the busy "+ Node"', () => {

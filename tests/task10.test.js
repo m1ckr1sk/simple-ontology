@@ -347,6 +347,7 @@ function fakeCytoscape(log) {
       elements() { return coll(inst.nodes.concat(inst.edges)); },
       add(list) { for (const e of list) (e.data.source !== undefined ? inst.edges : inst.nodes).push(e); },
       nodes() { return coll(inst.nodes); },
+      getElementById() { return coll([]); }, // Task 17: undoing a Remove selects that connection
       edges(sel) { return coll(sel === '[?rank]' ? inst.edges.filter(e => e.data.rank) : inst.edges); },
       collection(defs) {
         return {

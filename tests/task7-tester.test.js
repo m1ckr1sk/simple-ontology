@@ -173,7 +173,9 @@ test('T7-tester: controls are New, Upload, Download (+ hidden file input), the f
   // Task 14 adds "+ Node" in the toolbar, and in the panel the Name box,
   // Add node and Cancel, and the Description box (the name is no longer a
   // tabindex="-1" text). Task 15 adds "Delete node" in the panel.
-  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button', '<button', '<button', '<input', '<button', '<input', '<input', '<select', '<input', '<button', 'tabindex=', '<button', '<button', '<button', 'tabindex=', '<input', '<button', '<button', '<textarea', '<button', 'tabindex=']);
+  // Task 17 adds "+ Add connection", the connection form's two boxes and
+  // five buttons, and tabindex="-1" on the "Connections to" heading.
+  assert.deepStrictEqual(focusable.map(s => s.toLowerCase()), ['<button', '<button', '<button', '<input', '<button', '<input', '<input', '<select', '<input', '<button', 'tabindex=', '<button', '<button', '<button', 'tabindex=', '<input', '<button', '<button', '<textarea', '<button', '<input', '<input', '<button', '<button', '<button', '<button', '<button', 'tabindex=', '<button', 'tabindex=']);
   const b = HTML.match(/<button\b([^>]*)>([\s\S]*?)<\/button>/i);
   assert.strictEqual(b[2].trim(), 'New');
   assert.match(b[1], /title="Start a new, empty ontology"/);
@@ -208,8 +210,9 @@ test('T7-tester: status line text and not a live region; nothing else is live', 
   assert.doesNotMatch(tagWithId('status-line')[0], /aria-live|role=|aria-atomic/);
   // Task 13 adds #graph-live (aria-live="polite") for the graph's keyboard focus.
   // Task 14 adds #node-name-error (aria-live="polite") beside the Name box.
-  assert.strictEqual((HTML.match(/aria-live=|role="(status|alert|log)"/g) || []).length, 4,
-    'only #messages, #graph-live and #node-name-error should carry role=status / aria-live');
+  // Task 17 adds the connection form's three errors (aria-live="polite").
+  assert.strictEqual((HTML.match(/aria-live=|role="(status|alert|log)"/g) || []).length, 7,
+    'only #messages, #graph-live and the field errors should carry role=status / aria-live');
   assert.doesNotMatch(HTML, /role="alert"/);
 });
 
