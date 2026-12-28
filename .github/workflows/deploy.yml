@@ -64,6 +64,7 @@ jobs:
             --template-file infra/main.bicep \
             --parameters containerAppsEnvironmentId="$ENVIRONMENT_ID" containerRegistryServer="$REGISTRY_SERVER" \
               identityId="$IDENTITY_ID" image="$IMAGE" \
+              customHostname="${{ vars.CUSTOM_HOSTNAME }}" certificateId="${{ vars.CUSTOM_CERTIFICATE_ID }}" \
             --query properties.outputs.url.value --output tsv)
           echo "URL=$url" >> "$GITHUB_ENV"
 
