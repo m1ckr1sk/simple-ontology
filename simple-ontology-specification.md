@@ -184,7 +184,7 @@ Files are opened by upload and saved by download, in the same way in every brows
 | Download | "Download" button, or Ctrl/Cmd+S | The browser downloads the ontology under its current file name |
 | New | "New" button | Starts an empty ontology called `ontology.json` |
 
-- When the page first opens, it starts an empty ontology called `ontology.json`, as if New had been pressed.
+- When the page first opens, it shows the example ontology `aerospacemetal.json`, with no unsaved changes. New still starts an empty `ontology.json`. If the example can't be loaded (for example, when the page is opened straight from disk), it starts empty as before.
 - The file name can be changed in the toolbar before downloading.
 - A download is a new copy; the uploaded original is not changed. The browser may add a number to the name, such as `animals (1).json`, if one already exists.
 - The toolbar shows whether there are edits since the last upload or download. Uploading another file, starting a new one or closing the page with such edits asks first. A file opens as unsaved if the open-time checks changed it (repeats removed, unknown fields dropped, spaces removed from labels, or the context, a node `@id` or a reference rewritten), and says what changed. Undoing back to the last uploaded or downloaded state clears the unsaved mark.

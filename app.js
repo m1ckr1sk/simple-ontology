@@ -20,6 +20,7 @@
     : globalThis.OntologyModel;
 
   var DEFAULT_FILE_NAME = 'ontology.json';
+  var EXAMPLE_FILE_NAME = 'aerospacemetal.json'; // opened on first load (spec "Files")
   var APP_TITLE = 'Ontology graph editor';
   var DEFAULT_RANK_LABEL = 'is a';
   var MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -7325,4 +7326,19 @@
 
   // Start-up: as if New had been pressed, but without the message (D1).
   openDoc({ nodes: [] }, DEFAULT_FILE_NAME, false);
+
+  // Then the example opens as an upload would (without the wait). It stays empty, silently, if
+  // the example can't be fetched (as from disk) or checked, or the user has
+  // already edited, renamed, opened a file or begun a new node.
+  if (typeof fetch === 'function') {
+    var startHistory = state.history;
+    fetch(EXAMPLE_FILE_NAME).then(function (res) {
+      return res.ok ? res.text() : Promise.reject(new Error(res.status));
+    }).then(function (text) {
+      // The box, not state.fileName: a name typed but not yet committed counts.
+      if (state.history !== startHistory || state.readToken !== 0 || el.fileName.value !== DEFAULT_FILE_NAME ||
+          state.pending || !Model.parseOntology(text).ok) return;
+      finishOpen(EXAMPLE_FILE_NAME, text); // same tick as the check, so no edit can slip in between
+    }).catch(function () {});
+  }
 })();

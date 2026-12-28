@@ -248,7 +248,10 @@ test('T7-tester: ids are unique', () => {
 // ================================================================ static: no outside requests
 
 test('T7-tester: no outside URLs, web fonts or CDN in html/css/app.js', () => {
-  for (const [name, src] of [['index.html', HTML], ['style.css', CSS], ['app.js', APP_SRC]]) {
+  // The one allowed request: the bundled example, by relative name (spec "Files").
+  assert.match(APP_SRC, /var EXAMPLE_FILE_NAME = 'aerospacemetal\.json';/);
+  const appSrc = APP_SRC.replace('fetch(EXAMPLE_FILE_NAME)', '');
+  for (const [name, src] of [['index.html', HTML], ['style.css', CSS], ['app.js', appSrc]]) {
     assert.doesNotMatch(src, /https?:\/\//i, name);
     assert.doesNotMatch(src, /(src|href)="\/\//i, name);
     assert.doesNotMatch(src, /@import|@font-face/i, name);
