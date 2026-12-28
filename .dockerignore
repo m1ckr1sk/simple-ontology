@@ -1,0 +1,8 @@
+# Only what the image build reads
+*
+!nginx.conf
+!index.html
+!app.js
+!model.js
+!style.css
+!lib

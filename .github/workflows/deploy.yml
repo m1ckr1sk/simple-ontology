@@ -1,0 +1,91 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: simple-ontology-dev
+  cancel-in-progress: false
+
+env:
+  APP: simple-ontology
+  RESOURCE_GROUP: rg-simple-ontology-dev
+  LOCATION: uksouth
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: development
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Run the tests
+        run: node --test
+
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Read the shared infrastructure
+        run: |
+          outputs=$(az deployment group show --resource-group rg-shared-dev --name "app-$APP" --query properties.outputs --output json)
+          {
+            echo "REGISTRY=$(jq -r .containerRegistryName.value <<<"$outputs")"
+            echo "REGISTRY_SERVER=$(jq -r .containerRegistryServer.value <<<"$outputs")"
+            echo "ENVIRONMENT_ID=$(jq -r .containerAppsEnvironmentId.value <<<"$outputs")"
+            echo "IDENTITY_ID=$(jq -r .identityId.value <<<"$outputs")"
+          } >> "$GITHUB_ENV"
+
+      - name: Build and push the image
+        run: |
+          # The build's own output shows in this log, to help when it fails.
+          az acr build --registry "$REGISTRY" \
+            --image "$APP:${{ github.sha }}" --image "$APP:latest" \
+            --build-arg VERSION="${{ github.sha }}" \
+            --output none .
+          echo "IMAGE=$REGISTRY_SERVER/$APP:${{ github.sha }}" >> "$GITHUB_ENV"
+
+      - name: Deploy the container app
+        run: |
+          az group create --name "$RESOURCE_GROUP" --location "$LOCATION" \
+            --tags application="$APP" environment=dev managedBy=github-actions --output none
+          url=$(az deployment group create --resource-group "$RESOURCE_GROUP" --name "$APP" \
+            --template-file infra/main.bicep \
+            --parameters containerAppsEnvironmentId="$ENVIRONMENT_ID" containerRegistryServer="$REGISTRY_SERVER" \
+              identityId="$IDENTITY_ID" image="$IMAGE" \
+            --query properties.outputs.url.value --output tsv)
+          echo "URL=$url" >> "$GITHUB_ENV"
+
+      - name: Check the new version is serving
+        run: |
+          # The app scales to zero, so the first request can take a while, and the old
+          # revision can keep answering for a minute after the new one takes over. Wait
+          # until the new commit answers three times running.
+          matched=0
+          for attempt in $(seq 1 30); do
+            live=$(curl --fail --silent --max-time 30 "$URL/version.txt" || true)
+            if [ "$live" = "$GITHUB_SHA" ] && curl --fail --silent --max-time 30 "$URL/healthz" > /dev/null; then
+              matched=$((matched + 1))
+              if [ "$matched" -ge 3 ]; then
+                echo "### Deployed $GITHUB_SHA to $URL" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+            else
+              matched=0
+              echo "Attempt $attempt: serving '${live:-nothing yet}', waiting for $GITHUB_SHA"
+            fi
+            sleep 10
+          done
+          echo "$URL is not serving $GITHUB_SHA" >&2
+          exit 1
