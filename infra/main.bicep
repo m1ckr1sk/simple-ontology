@@ -20,11 +20,11 @@ param identityId string
 @description('Full image reference, for example shareddevxxxxx.azurecr.io/simple-ontology:<commit>.')
 param image string
 
-@description('Custom domain for the app, for example ontology.whatthe.uk. Blank for none.')
-param customHostname string = ''
+@description('Custom domain, or empty for none. Its DNS needs a CNAME to the app and a TXT record asuid.<name> with the environment\'s verification ID.')
+param customDomainName string = ''
 
-@description('Resource ID of a certificate in the shared environment that covers customHostname. Blank for none.')
-param certificateId string = ''
+@description('Name of a certificate in the shared environment that covers customDomainName.')
+param certificateName string = ''
 
 var appName = 'simple-ontology'
 
@@ -53,11 +53,11 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
         targetPort: 8080
         transport: 'auto'
         allowInsecure: false
-        customDomains: empty(customHostname) || empty(certificateId) ? null : [
+        customDomains: empty(customDomainName) ? [] : [
           {
-            name: customHostname
+            name: customDomainName
             bindingType: 'SniEnabled'
-            certificateId: certificateId
+            certificateId: '${containerAppsEnvironmentId}/certificates/${certificateName}'
           }
         ]
       }
@@ -115,4 +115,4 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
   }
 }
 
-output url string = 'https://${empty(customHostname) || empty(certificateId) ? app.properties.configuration.ingress.fqdn : customHostname}'
+output url string = 'https://${app.properties.configuration.ingress.fqdn}'
